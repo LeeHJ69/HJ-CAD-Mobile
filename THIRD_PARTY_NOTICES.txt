@@ -1,0 +1,24 @@
+HJ-CAD Mobile Ver 1.00 - 구성 요소 · 라이선스 고지 (2026-12-31, 작성자 Lee Ho Jeong)
+
+HJ-CAD Mobile 은 업무용으로 직접 개발한 프로그램이며 상용(유료) 소프트웨어를 포함하지 않습니다.
+다른 회사 CAD 의 글꼴(.shx) · 플롯 스타일 · 해치/선종류 파일 · 라이브러리를 넣지 않았습니다.
+
+1) libredwg-web 0.9.17 (vendor/libredwg)
+   - DWG 파일 읽기 (LibreDWG 를 WebAssembly 로 만든 것)
+   - 라이선스: GPL-3.0 (LibreDWG: GPL-3.0-or-later)
+   - 소스: https://github.com/mlightcad/libredwg-web , https://www.gnu.org/software/libredwg/
+   - 고친 곳 없이 npm 배포판 그대로 넣음
+
+2) pdf.js 3.11.174 (vendor/pdfjs)
+   - PDF 도면화에서 PDF 의 선 · 글자 읽기
+   - 라이선스: Apache-2.0 (vendor/pdfjs/LICENSE.txt)
+   - 소스: https://github.com/mozilla/pdf.js
+
+3) 저장용 DXF 골격 (js/hj-skel.js)
+   - ezdxf 1.4 로 만든 빈 R2018 도면에 HJ 문자 · 치수 스타일을 넣은 것 (데스크톱판과 같은 구성)
+   - ezdxf 라이선스: MIT
+
+4) 표준 도면 양식 (templates/A3L.dxf, A4L.dxf)
+   - 데스크톱판 HJ-CAD 의 templates/A3_가로_표준양식.dxf, A4_가로_표준양식.dxf 를 이름만 바꿔 넣음
+
+DWG · DXF 는 파일 형식 이름으로만 씁니다.
