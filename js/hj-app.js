@@ -5,14 +5,16 @@
        iPad 마우스 · 트랙패드 오른쪽 단추도 같음 (끌면 화면 이동) · 창을 연 손가락의 뒤늦은 click 으로 창이 바로 닫히던 문제
      · 투상도 → 3D 자동 변환 (AUTO3D · A3D) · 기계요소 (HOLE · BOLT · MELEM · KEYWAY · BEARING · GEAR) ·
        파라메트릭 구속 (GC* · DC* · AUTOCONSTRAIN · PARAMETERS) · LISP (LISP 창 · APPLOAD · c: 명령) 연결 - 도구 막대 [기계] [구속] [LISP]
-     · 명령 칸 추천 목록에 도구 막대 명령 · LISP 명령도 */
+     · 명령 칸 추천 목록에 도구 막대 명령 · LISP 명령도
+   Ver 2.01 (2026-12-31 11:02) 새 판으로 안 바뀌고 Ver 1.00 이 계속 보이던 문제 - 켤 때마다 새 판 확인 (updateViaCache none · update),
+     새 판으로 바뀌면 화면을 한 번 자동으로 다시 읽음 (sw.js 2.01 과 함께) */
 (function () {
 'use strict';
 const HJ = window.HJ; const { P, add, sub, mul, dot, cross, len, dist, unit, perp, lerp, ang, polar, normA, normD } = HJ.V;
 const D2R = HJ.D2R, R2D = HJ.R2D, M = HJ.M, TAU = Math.PI * 2;
 const $ = id => document.getElementById(id);
 const esc = HJ.esc;
-HJ.VERSION = '2.00'; HJ.UPDATED = '2026-12-31';
+HJ.VERSION = '2.01'; HJ.UPDATED = '2026-12-31';
 Object.defineProperty(HJ, 'isArtifact', { get: () => !!(window.claude && window.claude.use) });   // claude.ai 미리보기 화면 안인가
 
 // ================================================================== 아이콘 (직접 그림, 24 × 24)
@@ -1255,7 +1257,12 @@ HJ.toSVG = function (doc, bb, o) {
 function boot() {
   const app = new App(); window.hjApp = app;
   if (HJ.Lisp) setTimeout(() => { try { HJ.Lisp.autoload(app); } catch (e) { /* 저장된 LISP 없음 */ } }, 400);   // Ver 2.00: 저장해 둔 LISP 의 c: 명령 되살리기
-  if ('serviceWorker' in navigator && !HJ.isArtifact && location.protocol === 'https:') { navigator.serviceWorker.register('sw.js').catch(() => {}); }
+  if ('serviceWorker' in navigator && !HJ.isArtifact && location.protocol === 'https:') {
+    // Ver 2.01: 켤 때마다 새 판이 있는지 서버에 물어보고 (sw.js 는 HTTP 캐시 안 씀), 새 판으로 바뀌면 한 번 다시 읽음
+    const had = !!navigator.serviceWorker.controller; let reloaded = false;
+    navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => { reg.update().catch(() => {}); }).catch(() => {});
+    navigator.serviceWorker.addEventListener('controllerchange', () => { if (had && !reloaded) { reloaded = true; location.reload(); } });
+  }
 }
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();
 })();
