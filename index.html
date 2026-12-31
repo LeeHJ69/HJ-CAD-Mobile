@@ -66,6 +66,8 @@ svg.i{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.6;stro
 .chip{height:32px;padding:0 10px;border-radius:16px;background:#1b2027e6;border:1px solid var(--line);color:var(--mut);font-size:13px;display:flex;align-items:center;gap:4px;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
 .chip.on{color:#fff;border-color:var(--acc);background:#1d3a66e6}
 #coord{position:absolute;left:52px;bottom:8px;font:12px ui-monospace,Menlo,monospace;color:var(--mut);background:#0009;padding:3px 8px;border-radius:6px;pointer-events:none}
+#ver{position:absolute;right:8px;bottom:8px;font:600 11px ui-monospace,Menlo,monospace;color:var(--mut);background:#0009;padding:3px 7px;border-radius:6px;pointer-events:none;letter-spacing:.02em}
+#hint h1 small{display:block;font:600 14px ui-monospace,Menlo,monospace;color:var(--acc);margin-top:6px;letter-spacing:.03em}
 #hint{position:absolute;left:50%;top:44%;transform:translate(-50%,-50%);text-align:center;color:var(--mut);pointer-events:none;max-width:84%}
 #hint h1{font-size:30px;line-height:1.1;margin:0 0 10px;color:var(--ink);font-weight:700}
 #hint p{margin:4px 0;font-size:15px}
@@ -103,6 +105,7 @@ svg.i{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.6;stro
   <div id="hint"><h1>HJ-CAD Mobile</h1><p>왼쪽 위 메뉴에서 DWG · DXF 도면을 열거나 새 도면을 만드세요.</p><p>두 손가락: 화면 이동 · 확대 &nbsp;|&nbsp; 한 손가락: 점 찍기 · 선택</p></div>
   <div id="chips"></div>
   <div id="coord"></div>
+  <div id="ver" aria-label="프로그램 판"></div>
   <aside id="side">
     <div id="sideTabs"><button data-p="layer" class="on">레이어</button><button data-p="prop">속성</button><button class="x" id="sideClose" aria-label="패널 닫기">닫기</button></div>
     <div class="pane on" id="layerPane"></div>
