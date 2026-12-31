@@ -1,5 +1,6 @@
 /* HJ-CAD Mobile - 명령 도구 (그리기 · 수정 · 치수 · 조회)
    Ver 1.00 (2026-12-31 최초 작성) 작성자: Lee Ho Jeong
+   Ver 3.02 (2026-12-31 18:11) 스플라인 · 타원 자르기 (knot 삽입으로 정확히 나눔), 자르기 · 연장: 빈 곳에서 끌면 상자(걸침) · 울타리에 걸친 부분 모두, 빈 곳 두 번 누름 = 상자, 미리 고른 객체 = 경계
    Ver 3.01 (2026-12-31 17:45) 사각형 변 · 정다각형 중심 그립, 변 밀기(이어진 선 따라옴) · 끄는 동안 크기 표시 · 숫자 입력, Tool.fresh()
    명령 이름 · 별칭은 데스크톱판 hjcad_commands 와 같게 (L · PL · C · A · REC · M · CO · RO · MI · SC · O · TR · EX · F · CHA · E · X · D · DLI …) */
 (function () {
@@ -400,23 +401,301 @@ class OffsetTool extends Tool {
   highlight() { return this.target ? [this.target] : []; }
 }
 // ------------------------------------------------------------------ 자르기 · 연장 (TRIM · EXTEND) - 모든 객체를 경계로 (빠른 모드)
+// Ver 3.01: 범위(상자) · 울타리 자르기 - 데스크톱판 trim_in_rect 와 같게
+//   경계는 자르기 전 도면으로 한 번에 계산, 범위에 닿은 조각만 지우고 닿지 않은 조각은 이어 붙여 둠
+const TRIM_T = ['LINE', 'ARC', 'CIRCLE', 'LWPOLYLINE', 'SPLINE', 'ELLIPSE'];
+const FREE_T = ['SPLINE', 'ELLIPSE'];
+// ------------------------------------------------------------------ Ver 3.02: 스플라인 · 타원 자르기 (데스크톱판 Ver 2.65 FreeCurve 와 같게)
+//   매개변수 t 로 점을 구하고, 잘게 나눈 꺾은선으로 교점을 찾은 뒤 다듬음. 스플라인은 그 자리에서 정확히 나눔 (knot 삽입)
+function deBoor(deg, cps, w, kn, t) {
+  let k = deg; while (k < kn.length - deg - 2 && t >= kn[k + 1]) k++;
+  const d = [];
+  for (let j = 0; j <= deg; j++) { const q = cps[k - deg + j], ww = w ? w[k - deg + j] : 1; d.push([q.x * ww, q.y * ww, ww]); }
+  for (let r = 1; r <= deg; r++) for (let j = deg; j >= r; j--) { const ii = k - deg + j, den = kn[ii + deg - r + 1] - kn[ii], al = den > 0 ? (t - kn[ii]) / den : 0; for (let q = 0; q < 3; q++) d[j][q] = (1 - al) * d[j - 1][q] + al * d[j][q]; }
+  return P(d[deg][0] / d[deg][2], d[deg][1] / d[deg][2]);
+}
+function freeCurve(e) {
+  if (e.t === 'ELLIPSE') {
+    const mj = e.mj, a = len(mj), b = a * e.ratio, rot = Math.atan2(mj.y, mj.x), co = Math.cos(rot), si = Math.sin(rot);
+    let t0 = e.t1 ?? 0, t1 = e.t2 ?? TAU; if (t1 <= t0 + 1e-12) t1 += TAU;
+    const pt = t => { const x = a * Math.cos(t), y = b * Math.sin(t); return P(e.c.x + x * co - y * si, e.c.y + x * si + y * co); };
+    return frSample({ e, t0, t1, closed: Math.abs(t1 - t0 - TAU) < 1e-9, pt, N: 360 });
+  }
+  let sp = e;
+  if (!(e.cp && e.cp.length >= 2 && e.kn && e.kn.length === e.cp.length + (e.deg || 3) + 1)) {   // 맞춤점만 있는 스플라인 → 조정점으로
+    const fp = e.fp && e.fp.length ? e.fp : e.cp, r = fp && fp.length >= 2 && HJ.spline3 ? HJ.spline3.interpSpline(fp, 3) : null; if (!r) return null;
+    sp = Object.assign(HJ.clone(e), { deg: r.deg, cp: r.cp, kn: r.kn, w: [] });
+  }
+  const deg = sp.deg || 3, kn = sp.kn, cps = sp.cp, w = sp.w && sp.w.length === cps.length ? sp.w : null;
+  const t0 = kn[deg], t1 = kn[kn.length - deg - 1], pt = t => deBoor(deg, cps, w, kn, Math.min(Math.max(t, t0), t1));
+  return frSample({ e, sp, deg, w, t0, t1, closed: !!e.closed || dist(pt(t0), pt(t1)) < 1e-9, pt, N: Math.max(240, cps.length * 24) });
+}
+// 경계 조각: 스플라인 · 타원은 촘촘한 꺾은선 (조각마다 번호 fi, 배열에 곡선 fc) → 교점을 곡선 위에서 다시 맞춤
+const FRP = new WeakMap();
+function trimPieces(doc, o) {
+  if (!FREE_T.includes(o.t)) return HJ.entPieces(doc, o);
+  const st = HJ._trimStamp || 0, c = FRP.get(o); if (c && c.st === st) return c.pcs;
+  const fc = freeCurve(o); let pcs;
+  if (!fc) pcs = HJ.entPieces(doc, o);
+  else { pcs = []; for (let i = 0; i < fc.ps.length - 1; i++) if (dist(fc.ps[i], fc.ps[i + 1]) > 1e-15) pcs.push({ k: 'L', a: fc.ps[i], b: fc.ps[i + 1], fi: i }); pcs.fc = fc; }
+  FRP.set(o, { st, pcs }); return pcs;
+}
+HJ.trimPieces = trimPieces;
+function sdist(q, p) { if (q.k === 'L') return cross(unit(sub(q.b, q.a)), sub(p, q.a)); return dist(p, q.c) - q.r; }
+// 정확한 조각 q (선 · 호) 와 곡선 fc 의 교점: fc 위 t 를 이분법으로 → { p, t }
+function refineFree(q, fc, q2, x) {
+  const i = q2.fi; if (i == null) return { p: x, t: null };
+  const f = t => sdist(q, fc.pt(t));
+  let a = fc.ts[i], b = fc.ts[i + 1], fa = f(a), fb = f(b);
+  if (fa * fb > 0) { a = fc.ts[Math.max(0, i - 1)]; b = fc.ts[Math.min(fc.ts.length - 1, i + 2)]; fa = f(a); fb = f(b); }
+  if (fa * fb > 0) return { p: x, t: null };   // 접할 때: 근사 그대로
+  for (let k = 0; k < 64 && b - a > 1e-14 * (1 + Math.abs(b)); k++) { const m = (a + b) / 2, fm = f(m); if (fa * fm <= 0) { b = m; fb = fm; } else { a = m; fa = fm; } }
+  const t = (a + b) / 2; return { p: fc.pt(t), t };
+}
+HJ.refineFree = refineFree;
+// 곡선 A 와 곡선 B 의 교점 (뉴턴법) → A 의 t (안 맞으면 null)
+function refineFF(A, tA, B, tB) {
+  const cl = (C, t) => Math.min(C.t1, Math.max(C.t0, t));
+  for (let k = 0; k < 40; k++) {
+    const pa = A.pt(tA), pb = B.pt(tB), F = sub(pa, pb); if (len(F) < 1e-12) break;
+    const hA = (A.t1 - A.t0) * 1e-7, hB = (B.t1 - B.t0) * 1e-7;
+    const dA = mul(sub(A.pt(tA + hA), A.pt(tA - hA)), 1 / (2 * hA)), dB = mul(sub(B.pt(tB + hB), B.pt(tB - hB)), 1 / (2 * hB));
+    const det = dA.x * (-dB.y) - (-dB.x) * dA.y; if (Math.abs(det) < 1e-18) break;
+    tA = cl(A, tA + ((-F.x) * (-dB.y) - (-dB.x) * (-F.y)) / det); tB = cl(B, tB + (dA.x * (-F.y) - (-F.x) * dA.y) / det);
+  }
+  return dist(A.pt(tA), B.pt(tB)) < 1e-7 ? tA : null;
+}
+function frSample(fc) { fc.ts = []; fc.ps = []; for (let i = 0; i <= fc.N; i++) { const t = fc.t0 + (fc.t1 - fc.t0) * i / fc.N; fc.ts.push(t); fc.ps.push(fc.pt(t)); } return fc; }
+function frRefine(fc, t, q) {
+  const h = (fc.t1 - fc.t0) / fc.N * 1.5; let lo = Math.max(fc.t0, t - h), hi = Math.min(fc.t1, t + h);
+  for (let i = 0; i < 40; i++) { const m1 = lo + (hi - lo) * 0.382, m2 = lo + (hi - lo) * 0.618; if (dist(fc.pt(m1), q) < dist(fc.pt(m2), q)) hi = m2; else lo = m1; }
+  return (lo + hi) / 2;
+}
+function frParamOf(fc, p) { let bi = 0, bd = Infinity; fc.ps.forEach((q, i) => { const d = dist(q, p); if (d < bd) { bd = d; bi = i; } }); return frRefine(fc, fc.ts[bi], p); }
+function frCuts(fc, others) {
+  const flat = []; for (const o of others) for (const q of o) { const fcO = o.fc; const b = q.k === 'L' ? [Math.min(q.a.x, q.b.x), Math.min(q.a.y, q.b.y), Math.max(q.a.x, q.b.x), Math.max(q.a.y, q.b.y)] : [q.c.x - q.r, q.c.y - q.r, q.c.x + q.r, q.c.y + q.r]; flat.push({ q, b, fc: fcO }); }
+  const out = [], eps = 1e-9;
+  for (let i = 0; i < fc.ps.length - 1; i++) {
+    const a = fc.ps[i], b = fc.ps[i + 1], L = dist(a, b); if (L < 1e-15) continue;
+    const x0 = Math.min(a.x, b.x) - eps, y0 = Math.min(a.y, b.y) - eps, x1 = Math.max(a.x, b.x) + eps, y1 = Math.max(a.y, b.y) + eps, seg = { k: 'L', a, b };
+    for (const f of flat) {
+      if (f.b[2] < x0 || f.b[0] > x1 || f.b[3] < y0 || f.b[1] > y1) continue;
+      for (const x of HJ.interPieces(seg, f.q, false, false)) {
+        const t0 = fc.ts[i] + (fc.ts[i + 1] - fc.ts[i]) * Math.min(1, dist(a, x) / L);
+        let t = null;
+        if (f.fc && f.q.fi != null) { const B = f.fc, j = f.q.fi, Lb = dist(B.ps[j], B.ps[j + 1]) || 1; t = refineFF(fc, t0, B, B.ts[j] + (B.ts[j + 1] - B.ts[j]) * Math.min(1, dist(B.ps[j], x) / Lb)); }   // 스플라인끼리
+        else if (!f.fc) t = refineFree(f.q, fc, { fi: i }, x).t;   // 선 · 호 경계
+        out.push(t != null ? t : frRefine(fc, t0, x));
+      }
+    }
+  }
+  // 경계의 끝점이 곡선 위에 닿아 있으면 그 자리도 교점 (앞서 이 곡선에 잘린 객체의 끝 - 꺾은선 근사로는 못 찾음)
+  { let bb = [Infinity, Infinity, -Infinity, -Infinity]; for (const q of fc.ps) bb = [Math.min(bb[0], q.x), Math.min(bb[1], q.y), Math.max(bb[2], q.x), Math.max(bb[3], q.y)];
+    const sz = Math.max(1, bb[2] - bb[0], bb[3] - bb[1]), tol2 = 1e-7 * sz, pad = sz * 0.02;
+    for (const o of others) {
+      if (!o.length) continue;
+      const ends = o.fc ? [o.fc.ps[0], o.fc.ps[o.fc.ps.length - 1]] : o.flatMap(q => q.k === 'L' ? [q.a, q.b] : q.full ? [] : [HJ.pieceAt(q, 0), HJ.pieceAt(q, 1)]);
+      for (const q of ends) { if (q.x < bb[0] - pad || q.x > bb[2] + pad || q.y < bb[1] - pad || q.y > bb[3] + pad) continue; const t = frParamOf(fc, q); if (dist(fc.pt(t), q) < tol2) out.push(t); }
+    }
+  }
+  out.sort((a, b) => a - b);
+  const span = fc.t1 - fc.t0, tol = span * 1e-7, res = [];
+  for (const t of out) if (!res.length || t - res[res.length - 1] > tol) res.push(t);
+  if (fc.closed && res.length > 1 && Math.abs(res[0] + span - res[res.length - 1]) < tol) res.pop();
+  return res;
+}
+// 스플라인 나누기 (Boehm knot 삽입)
+function insKnot(sp, u) {
+  const p = sp.deg, U = sp.kn, Pw = sp.cp; let k = p; while (k < U.length - p - 2 && u >= U[k + 1]) k++;
+  const Q = []; for (let i = 0; i <= Pw.length; i++) { if (i <= k - p) Q.push(Pw[i].slice()); else if (i >= k + 1) Q.push(Pw[i - 1].slice()); else { const a = (u - U[i]) / ((U[i + p] - U[i]) || 1); Q.push(Pw[i - 1].map((v, j) => (1 - a) * v + a * Pw[i][j])); } }
+  return { deg: p, cp: Q, kn: U.slice(0, k + 1).concat([u], U.slice(k + 1)) };
+}
+function splitSp(sp, u) {
+  const p = sp.deg, eq = v => Math.abs(v - u) < 1e-12; let m = sp.kn.filter(eq).length;
+  for (; m < p; m++) sp = insKnot(sp, u);
+  let s = -1; sp.kn.forEach((v, i) => { if (eq(v)) s = i; });
+  return [{ deg: p, kn: sp.kn.slice(0, s + 1).concat([u]), cp: sp.cp.slice(0, s - p + 1) }, { deg: p, kn: [u].concat(sp.kn.slice(s - p + 1)), cp: sp.cp.slice(s - p) }];
+}
+function frSub(fc, ta, tb) {   // ta < tb (닫힌 곡선은 tb 가 t1 을 넘어도 됨) → 새 객체들
+  const e = fc.e, span = fc.t1 - fc.t0, eps = span * 1e-9; if (tb - ta < eps) return [];
+  if (e.t === 'ELLIPSE') return [Object.assign(HJ.clone(e), { id: 0, t1: normA(ta), t2: normA(tb) })];
+  const segs = [[ta, Math.min(tb, fc.t1)]]; if (tb > fc.t1 + eps) segs.push([fc.t0, tb - span]);
+  const out = [];
+  for (const [a, b] of segs) {
+    if (b - a < eps) continue;
+    let sp = { deg: fc.deg, kn: fc.sp.kn.slice(), cp: fc.sp.cp.map((q, i) => { const ww = fc.w ? fc.w[i] : 1; return [q.x * ww, q.y * ww, ww]; }) };
+    if (a > fc.t0 + eps) sp = splitSp(sp, a)[1];
+    if (b < fc.t1 - eps) sp = splitSp(sp, b)[0];
+    out.push(Object.assign(HJ.clone(e), { id: 0, deg: sp.deg, kn: sp.kn, cp: sp.cp.map(h => P(h[0] / h[2], h[1] / h[2])), w: fc.w ? sp.cp.map(h => h[2]) : [], fp: [], closed: false }));
+  }
+  return out;
+}
+function frPieces(fc, a, b) { const n = 24, out = []; let q0 = fc.pt(a); for (let i = 1; i <= n; i++) { let t = a + (b - a) * i / n; const span = fc.t1 - fc.t0; if (t > fc.t1) t -= span; const q1 = fc.pt(t); out.push({ k: 'L', a: q0, b: q1 }); q0 = q1; } return out; }
+// 한 번 누르기 자르기 (스플라인 · 타원)
+function trimFree(e, pick, others) {
+  const fc = freeCurve(e); if (!fc) return { msg: '이 스플라인은 자를 수 없습니다' };
+  const cs = frCuts(fc, others), T = frParamOf(fc, pick), span = fc.t1 - fc.t0, tol = span * 1e-7;
+  if (fc.closed) {
+    if (cs.length < 2) return cs.length ? { msg: '자를 경계가 두 군데 이상 필요합니다' } : { erase: true };
+    const lo = cs.filter(q => q <= T), hi = cs.filter(q => q > T);
+    const a = lo.length ? lo[lo.length - 1] : cs[cs.length - 1] - span, b = hi.length ? hi[0] : cs[0] + span;
+    let ka = b, kb = a + span; if (ka >= fc.t1 - tol) { ka -= span; kb -= span; }
+    return { res: frSub(fc, ka, kb) };
+  }
+  const inner = cs.filter(q => q > fc.t0 + tol && q < fc.t1 - tol);
+  const a = Math.max(fc.t0, ...inner.filter(q => q < T)), b = Math.min(fc.t1, ...inner.filter(q => q > T));
+  if (a <= fc.t0 + tol && b >= fc.t1 - tol) return { erase: true };
+  const res = []; if (a - fc.t0 > tol) res.push(...frSub(fc, fc.t0, a)); if (fc.t1 - b > tol) res.push(...frSub(fc, b, fc.t1));
+  return { res };
+}
+HJ.trimFree = trimFree; HJ.freeCurve = freeCurve; HJ.splitSpline = splitSp;
+// 범위 자르기 (스플라인 · 타원)
+const FRC = new WeakMap();   // 끄는 동안 같은 곡선의 교점을 다시 구하지 않게 (자르기 할 때마다 HJ._trimStamp 가 바뀜)
+function frCached(e, others) { const st = HJ._trimStamp || 0, c = FRC.get(e); if (c && c.st === st) return c; const fc = freeCurve(e), v = { st, fc, cs: fc ? frCuts(fc, others) : [] }; FRC.set(e, v); return v; }
+function trimRegionFree(doc, e, others, reg, segs) {
+  const cc = frCached(e, others), fc = cc.fc; if (!fc) return null;
+  const span = fc.t1 - fc.t0, tol = span * 1e-7, cs = cc.cs.filter(q => fc.closed || (q > fc.t0 + tol && q < fc.t1 - tol));
+  if (fc.closed && !cs.length) return regionHit(frPieces(fc, fc.t0, fc.t1), reg, segs) ? { keep: [], gone: [e], cut: 1 } : null;
+  if (fc.closed && cs.length < 2) return regionHit(frPieces(fc, fc.t0, fc.t1), reg, segs) ? { skip: true } : null;
+  const bounds = fc.closed ? cs.concat([cs[0] + span]) : [fc.t0, ...cs, fc.t1], m = bounds.length - 1, hit = [];
+  for (let i = 0; i < m; i++) hit.push(bounds[i + 1] - bounds[i] > tol && regionHit(frPieces(fc, bounds[i], bounds[i + 1]), reg, segs));
+  if (!hit.some(Boolean)) return null;
+  let order = [...Array(m).keys()], k0 = 0;
+  if (fc.closed) { k0 = hit.indexOf(true); order = order.map(i => (k0 + 1 + i) % m); }
+  const runs = []; let cur = null;
+  for (const idx of order) {
+    let a = bounds[idx], b = bounds[idx + 1];
+    if (fc.closed && idx <= k0 && k0 < m - 1) { a += span; b += span; }
+    if (hit[idx]) { if (cur) runs.push(cur); cur = null; } else if (!cur) cur = [a, b]; else cur[1] = b;
+  }
+  if (cur) runs.push(cur);
+  const keep = []; for (let [a, b] of runs) { if (b - a <= tol) continue; if (a >= fc.t1 - tol) { a -= span; b -= span; } keep.push(...frSub(fc, a, b)); }
+  const gone = []; for (let i = 0; i < m; i++) if (hit[i]) { let a = bounds[i], b = bounds[i + 1]; if (a >= fc.t1 - tol) { a -= span; b -= span; } gone.push(...frSub(fc, a, b)); }
+  return { keep, gone, cut: hit.filter(Boolean).length };
+}
+function regionBBox(reg) { if (reg.box) return reg.box; const xs = reg.path.map(q => q.x), ys = reg.path.map(q => q.y); return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)]; }
+function regionSegs(reg) {
+  if (reg.box) { const w = reg.box, c = [P(w[0], w[1]), P(w[2], w[1]), P(w[2], w[3]), P(w[0], w[3])]; return c.map((a, i) => ({ k: 'L', a, b: c[(i + 1) % 4] })); }
+  const out = []; for (let i = 1; i < reg.path.length; i++) out.push({ k: 'L', a: reg.path[i - 1], b: reg.path[i] }); return out;
+}
+function regionHit(pcs, reg, segs) {
+  if (reg.box) { const w = reg.box, inside = q => q.x >= w[0] && q.x <= w[2] && q.y >= w[1] && q.y <= w[3]; if (pcs.some(q => [0, 0.5, 1].some(t => inside(HJ.pieceAt(q, t))))) return true; }
+  return pcs.some(q => segs.some(r => HJ.interPieces(q, r, false, false).length));
+}
+function subByParam(e, lo, hi) {
+  if (e.t === 'LINE') return Object.assign(HJ.clone(e), { id: 0, a: lerp(e.a, e.b, lo), b: lerp(e.a, e.b, hi) });
+  if (e.t === 'ARC' || e.t === 'CIRCLE') { const a1 = e.t === 'ARC' ? e.a1 * D2R : 0, o = Object.assign(HJ.clone(e), { t: 'ARC', id: 0, c: P(e.c.x, e.c.y), r: e.r, a1: normD((a1 + lo) * R2D), a2: normD((a1 + hi) * R2D) }); return o; }
+  return HJ.polySub(e, lo, hi);
+}
+// 한 객체: { keep: 남는 객체들, gone: 지워질 조각들, cut } 또는 null (닿은 조각 없음) · { skip } (닫힌 객체에 경계 1곳)
+function trimRegion(doc, e, others, reg, segs) {
+  const tol = 1e-7, closed = e.t === 'CIRCLE' || (e.t === 'LWPOLYLINE' && e.closed);
+  const n = e.t === 'LINE' ? 1 : e.t === 'ARC' ? (normA((e.a2 - e.a1) * D2R) || TAU) : e.t === 'CIRCLE' ? TAU : (e.closed ? e.v.length : e.v.length - 1);
+  let cs = HJ.cutParams(e, others).map(t => closed ? ((t % n) + n) % n : t).filter(t => closed || (t > tol && t < n - tol)).sort((a, b) => a - b);
+  cs = cs.filter((t, i) => !i || t - cs[i - 1] > 1e-9);
+  if (closed && cs.length > 1 && cs[cs.length - 1] - cs[0] > n - 1e-9) cs.pop();
+  if (closed && !cs.length) return regionHit(HJ.entPieces(doc, e), reg, segs) ? { keep: [], gone: [e], cut: 1 } : null;
+  if (closed && cs.length < 2) return regionHit(HJ.entPieces(doc, e), reg, segs) ? { skip: true } : null;
+  const bounds = closed ? cs.concat([cs[0] + n]) : [0, ...cs, n], m = bounds.length - 1;
+  const sub_ = [], hit = [];
+  for (let i = 0; i < m; i++) { const x = subByParam(e, bounds[i], bounds[i + 1]); sub_.push(x); hit.push(bounds[i + 1] - bounds[i] > tol && regionHit(HJ.entPieces(doc, x), reg, segs)); }
+  if (!hit.some(Boolean)) return null;
+  let order = [...Array(m).keys()], k0 = 0;
+  if (closed) { k0 = hit.indexOf(true); order = order.map(i => (k0 + 1 + i) % m); }
+  const runs = []; let cur = null;
+  for (const idx of order) {
+    let a = bounds[idx], b = bounds[idx + 1];
+    if (closed && idx <= k0 && k0 < m - 1) { a += n; b += n; }
+    if (hit[idx]) { if (cur) runs.push(cur); cur = null; }
+    else if (!cur) cur = [a, b]; else cur[1] = b;
+  }
+  if (cur) runs.push(cur);
+  const keep = runs.filter(([a, b]) => b - a > tol).map(([a, b]) => subByParam(e, a, b));
+  return { keep, gone: sub_.filter((x, i) => hit[i]), cut: hit.filter(Boolean).length };
+}
+// 범위 안 모든 객체 → 계획 (적용 전) : [{ e, keep, gone }]
+function trimRegionPlan(app, reg, edges, ext) {
+  const doc = app.doc, bb = regionBBox(reg), segs = regionSegs(reg), pad = 1e-6;
+  const ov = (a, b) => !(a[2] < b[0] - pad || a[0] > b[2] + pad || a[3] < b[1] - pad || a[1] > b[3] + pad);
+  const cand = [];
+  for (const o of doc.ents) { if (!app.isVisible(o) || ['TEXT', 'MTEXT', 'DIMENSION', 'HATCH', 'POINT'].includes(o.t)) continue; if (edges && !edges.has(o.id) && !TRIM_T.includes(o.t)) continue; const b = HJ.entBBox(doc, o); if (!HJ.bboxValid(b) && o.t !== 'XLINE' && o.t !== 'RAY') continue; cand.push({ o, b }); }
+  const plan = []; let skipped = 0;
+  for (const { o: e, b } of cand) {
+    if (!TRIM_T.includes(e.t) || app.isLocked(e) || !HJ.bboxValid(b) || !ov(b, bb)) continue;
+    if (!regionHit(HJ.entPieces(doc, e), reg, segs)) continue;
+    const others = cand.filter(c => c.o !== e && (!edges || edges.has(c.o.id)) && (ext || c.o.t === 'XLINE' || c.o.t === 'RAY' || ov(c.b, b))).map(c => trimPieces(doc, c.o));   // 연장은 멀리 있는 경계까지
+    if (ext) {
+      if (e.t === 'CIRCLE' || (e.t === 'LWPOLYLINE' && e.closed)) continue;
+      const pk = reg.box ? P((bb[0] + bb[2]) / 2, (bb[1] + bb[3]) / 2) : (() => { for (const q of HJ.entPieces(doc, e)) for (const r of segs) { const x = HJ.interPieces(q, r, false, false); if (x.length) return x[0]; } return reg.path[0]; })();
+      const nx = HJ.extendEnt(e, pk, others); if (nx) plan.push({ e, ext: nx });
+      continue;
+    }
+    let r;
+    if (FREE_T.includes(e.t)) r = trimRegionFree(doc, e, others, reg, segs);
+    else r = trimRegion(doc, e, others, reg, segs);
+    if (!r) continue; if (r.skip) { skipped++; continue; }
+    plan.push(Object.assign({ e }, r));
+  }
+  plan.skipped = skipped;
+  return plan;
+}
+HJ.trimRegionPlan = trimRegionPlan;
+
 class TrimTool extends Tool {
-  constructor(app, ext) { super(app); this.ext = ext; }
+  constructor(app, ext) {
+    super(app); this.ext = ext; this.c1 = null; this.fence = !!app.settings.trimFence;
+    this.edges = app.sel && app.sel.size ? new Set(app.sel) : null;   // 미리 고른 객체 = 경계 (데스크톱판과 같음)
+    if (this.edges) { app.sel.clear(); app.needOver = true; }
+    HJ._trimStamp = (HJ._trimStamp || 0) + 1;
+  }
+  tx(name, fn) { const r = super.tx(name, fn); HJ._trimStamp = (HJ._trimStamp || 0) + 1; return r; }
+  get boxPick() { return true; }   // 빈 곳에서 끌기 = 범위 (hj-app)
   wants() { return 'ent'; }
-  accepts(e) { return ['LINE', 'ARC', 'CIRCLE', 'LWPOLYLINE'].includes(e.t); }
-  prompt() { return { t: this.ext ? '늘일 객체의 끝 쪽을 누르기 (계속)' : '잘라 낼 부분을 누르기 (계속)', opts: [['SW', this.ext ? '자르기로' : '연장으로']] }; }
-  option(k) { if (k === 'SW') this.ext = !this.ext; }
-  pick(e, p) {
-    if (!e) return;
-    if (!['LINE', 'ARC', 'CIRCLE', 'LWPOLYLINE'].includes(e.t)) { this.app.toast('선 · 호 · 원 · 폴리선만 됩니다'); return; }
+  accepts(e) { return TRIM_T.includes(e.t); }
+  prompt() {
+    const how = this.fence ? '선을 그으면 걸친 것 모두' : '끌면 상자 안 모두';
+    const t = this.c1 ? '상자 반대쪽 구석 누르기' : (this.ext ? '늘일 끝 쪽 누르기' : '자를 부분 누르기') + ' · ' + how + (this.edges ? ` [경계 ${this.edges.size}개]` : '');
+    return { t, opts: [['SW', this.ext ? '자르기로' : '연장으로'], ['BX', '상자'], ['FN', '울타리']], sel: this.fence ? 'FN' : 'BX' };
+  }
+  option(k) {
+    if (k === 'SW') this.ext = !this.ext;
+    if (k === 'BX' || k === 'FN') { this.fence = k === 'FN'; this.app.settings.trimFence = this.fence; this.app.saveSettings(); }
+  }
+  others(e) {
     const doc = this.doc, vb = this.app.ren.viewBox();
-    const others = doc.ents.filter(o => o !== e && this.app.isVisible(o) && bbHit(HJ.entBBox(doc, o), vb) && o.t !== 'TEXT' && o.t !== 'MTEXT').map(o => HJ.entPieces(doc, o));
+    return doc.ents.filter(o => o !== e && this.app.isVisible(o) && (!this.edges || this.edges.has(o.id)) && bbHit(HJ.entBBox(doc, o), vb) && o.t !== 'TEXT' && o.t !== 'MTEXT' && o.t !== 'DIMENSION').map(o => trimPieces(doc, o));
+  }
+  pick(e, p) {
+    if (!e) {   // 빈 곳을 두 번 누름 = 상자 두 구석 (데스크톱판의 두 번 클릭)
+      if (!this.c1) { this.c1 = P(p.x, p.y); this.app.toast('상자 반대쪽 구석을 누르세요 (그 안에 걸친 부분을 모두 ' + (this.ext ? '연장' : '자르기') + ')'); return; }
+      const a = this.c1; this.c1 = null; this.region({ box: [Math.min(a.x, p.x), Math.min(a.y, p.y), Math.max(a.x, p.x), Math.max(a.y, p.y)] }); return;
+    }
+    this.c1 = null;
+    if (!TRIM_T.includes(e.t)) { this.app.toast('선 · 호 · 원 · 폴리선 · 스플라인 · 타원만 됩니다'); return; }
+    if (this.ext && FREE_T.includes(e.t)) { this.app.toast('스플라인 · 타원은 연장하지 않습니다 (자르기만)'); return; }
+    const others = this.others(e);
     if (this.ext) { const n = HJ.extendEnt(e, p, others); if (!n) { this.app.toast('늘일 경계가 없습니다'); return; } this.tx('연장', d => { d.modify(e); Object.assign(e, n, { id: e.id }); }); return; }
-    const r = HJ.trimEnt(e, p, others);
+    const r = FREE_T.includes(e.t) ? trimFree(e, p, others) : HJ.trimEnt(e, p, others);   // Ver 3.02: 스플라인 · 타원도
+    if (r.msg) { this.app.toast(r.msg); return; }
     if (r.erase) { this.tx('자르기', d => d.remove(e)); return; }
     if (!r.res) return;
     this.tx('자르기', d => { d.remove(e); for (const x of r.res) { x.id = 0; delete x.h; d.add(x); } });
   }
+  plan(reg) { try { return trimRegionPlan(this.app, reg, this.edges, this.ext); } catch (er) { console.warn(er); return []; } }
+  // 끄는 동안: 지워질 조각(자르기) · 늘어날 모양(연장)
+  regionPreview(reg) { const pl = this.plan(reg), out = []; for (const x of pl) { if (x.ext) out.push(x.ext); else out.push(...x.gone); if (out.length > 400) break; } return out; }
+  region(reg) {
+    const pl = this.plan(reg);
+    if (!pl.length) { this.app.toast(this.ext ? '범위에 늘일 객체가 없습니다' : '범위에 걸친 자를 부분이 없습니다' + (pl.skipped ? ` (닫힌 객체 ${pl.skipped}개는 경계가 두 군데 이상 필요)` : '')); return; }
+    if (this.ext) { this.tx('범위 연장', d => { for (const x of pl) { d.modify(x.e); Object.assign(x.e, x.ext, { id: x.e.id }); } }); this.app.toast(`범위 연장: 객체 ${pl.length}개`); return; }
+    let cut = 0;
+    this.tx('범위 자르기', d => { for (const x of pl) { cut += x.cut; d.remove(x.e); for (const k of x.keep) { k.id = 0; delete k.h; d.add(k); } } });
+    this.app.toast(`범위 자르기: 객체 ${pl.length}개에서 ${cut}조각을 잘랐습니다`);
+  }
+  marks() { return this.c1 ? [this.c1] : []; }
+  preview() { if (!this.c1 || !this.cur) return []; const a = this.c1, b = this.cur; return [ent('LWPOLYLINE', { v: [P(a.x, a.y), P(b.x, a.y), P(b.x, b.y), P(a.x, b.y)].map(q => ({ x: q.x, y: q.y, b: 0 })), closed: true })]; }
+  move(q) { this.cur = q; }
+  highlight() { return this.edges ? [...this.edges].map(id => this.doc.byId(id)).filter(Boolean) : []; }
 }
 // ------------------------------------------------------------------ 모깎기 · 모따기 (FILLET · CHAMFER) - 두 선
 class FilletTool extends Tool {

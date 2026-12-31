@@ -1,6 +1,7 @@
 /* HJ-CAD Mobile - 핵심: 수학 · 객체 모델 · 형상 계산 (스냅 · 교차 · 변환 · 간격띄우기 · 자르기 · 연장 · 모깎기)
    Ver 1.00 (2026-12-31 최초 작성) 작성자: Lee Ho Jeong
    Ver 2.00 (2026-12-31 10:55) 묶음을 닫기 직전 파라메트릭 구속 다시 맞추기 (HJ.preCommit)
+   Ver 3.02 (2026-12-31 18:11) 범위 자르기용으로 cutParams 내보냄 (HJ.cutParams), 경계가 스플라인 · 타원이면 교점 다시 맞춤 (HJ.refineFree)
    데스크톱 HJ-CAD Ver 3.03 의 hjcad_geom / hjcad_doc / hjcad_edit 를 기준으로 iPhone · iPad 용으로 새로 작성 */
 (function () {
 'use strict';
@@ -572,7 +573,7 @@ HJ.polySub = polySub;
 // 자를 위치들 (다른 객체와의 교차)
 function cutParams(e, others) {
   const own = pieces(e), out = [];
-  for (const o of others) for (const q2 of o) for (const q1 of own) for (const p of interPieces(q1, q2, false, false)) out.push(paramOf(e, p));
+  for (const o of others) for (const q2 of o) for (const q1 of own) for (const p of interPieces(q1, q2, false, false)) out.push(paramOf(e, o.fc && HJ.refineFree ? HJ.refineFree(q1, o.fc, q2, p).p : p));   // Ver 3.02: 경계가 스플라인 · 타원이면 교점을 곡선 위에서 다시 맞춤
   return out;
 }
 
@@ -626,7 +627,7 @@ function trimEnt(e, pick, othersPieces) {
   }
   return { res: null };
 }
-HJ.trimEnt = trimEnt;
+HJ.trimEnt = trimEnt; HJ.cutParams = cutParams;   // Ver 3.01: 범위 자르기에서 씀
 
 // 연장: pick 에 가까운 끝을 경계까지
 function extendEnt(e, pick, othersPieces) {

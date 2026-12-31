@@ -26,14 +26,19 @@
      치수 (자동): 변(선 · 사각형 변)을 누르거나 잡고 당기면 그 길이, 원 = 지름, 호 = 반지름, 끝점 근처를 누르면 그 점 (두 점 치수)
        치수선을 외형선 바로 위(가까이)에 놓으면 바깥쪽으로 기본 간격만큼 띄움, 고르자마자 미리보기, ✓ = 바깥 기본 자리
        치수 위치를 고를 때는 스냅하지 않음 (외형선에 붙지 않게), 빠른 치수도 외형선에 붙으면 띄움
-     찍은 점에 번호 표시 · 고른 변만 굵게 · 손가락 스냅 범위 넓힘 (24 → 32점), 중간점 · 선 위를 누르면 그 변을 고름 */
+     찍은 점에 번호 표시 · 고른 변만 굵게 · 손가락 스냅 범위 넓힘 (24 → 32점), 중간점 · 선 위를 누르면 그 변을 고름
+   Ver 3.02 (2026-12-31 18:11) 자르기 · 연장 여러 개 한 번에 (데스크톱판 Ver 2.21 범위 자르기와 같게)
+     자르기 중 빈 곳에서 끌면 상자에 걸친 부분 모두 자름 (끄는 동안 지워질 조각을 빨갛게, 개수 표시), [울타리] = 그은 선에 걸친 부분,
+     빈 곳을 두 번 누르면 상자 두 구석, 자르기 전에 고른 객체가 있으면 그것만 경계,
+     바로 끌면 범위 · 누르고 멈췄다 끌면 확대경 겨누기 (선 위에서 시작해도 범위)
+     스플라인 · 타원 자르기 (한 번 누르기 · 범위 모두), 스플라인끼리 겹친 곳도 자름 - 교점을 두 곡선 위에서 다시 맞춤 */
 (function () {
 'use strict';
 const HJ = window.HJ; const { P, add, sub, mul, dot, cross, len, dist, unit, perp, lerp, ang, polar, normA, normD } = HJ.V;
 const D2R = HJ.D2R, R2D = HJ.R2D, M = HJ.M, TAU = Math.PI * 2;
 const $ = id => document.getElementById(id);
 const esc = HJ.esc;
-HJ.VERSION = '3.01'; HJ.UPDATED = '2026-12-31';
+HJ.VERSION = '3.02'; HJ.UPDATED = '2026-12-31';
 Object.defineProperty(HJ, 'isArtifact', { get: () => !!(window.claude && window.claude.use) });   // claude.ai 미리보기 화면 안인가
 
 // ================================================================== 아이콘 (직접 그림, 24 × 24)
@@ -316,6 +321,17 @@ class App {
       ctx.fillStyle = cross_ ? '#3ccf8e22' : '#2f7cf622'; ctx.strokeStyle = cross_ ? '#3ccf8e' : '#4fb3ff'; ctx.setLineDash(cross_ ? [6, 4] : []); ctx.lineWidth = 1.2;
       ctx.fillRect(x0, y0, w, h); ctx.strokeRect(x0, y0, w, h); ctx.setLineDash([]);
     }
+    if (this.aim && this.aim.mode === 'box') {   // Ver 3.02: 자르기 범위
+      const a = this.aim;
+      if (this._boxPv && this._boxPv.length) r.drawOver(doc, this._boxPv, { color: this.tool && this.tool.ext ? '#3ccf8e' : '#ff4d4d', w: 4 });
+      ctx.strokeStyle = '#ff6b6b'; ctx.lineWidth = 1.6; ctx.setLineDash([6, 4]);
+      if (this.tool && this.tool.fence) { ctx.beginPath(); a.path.forEach((q, i) => i ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y)); ctx.lineTo(a.x, a.y); ctx.stroke(); }
+      else { const x0 = Math.min(a.x0, a.x), y0 = Math.min(a.y0, a.y); ctx.fillStyle = '#ff4d4d18'; ctx.fillRect(x0, y0, Math.abs(a.x - a.x0), Math.abs(a.y - a.y0)); ctx.strokeRect(x0, y0, Math.abs(a.x - a.x0), Math.abs(a.y - a.y0)); }
+      ctx.setLineDash([]);
+      const n = this._boxPv ? this._boxPv.length : 0, lab = n ? (this.tool && this.tool.ext ? `늘일 객체 ${n}개` : `지울 조각 ${n}개`) : '걸친 조각 없음';
+      ctx.font = '13px ' + HJ.FONT; const tw = ctx.measureText(lab).width, lx = Math.min(this.W - tw - 14, a.x + 18), ly = Math.max(20, a.y - 26);
+      ctx.fillStyle = '#000000b0'; ctx.fillRect(lx - 6, ly - 15, tw + 12, 21); ctx.fillStyle = '#fff'; ctx.fillText(lab, lx, ly);
+    }
     if (this.winStart && this.cursor) { const a = this.winStart, b = this.cursor.s; ctx.strokeStyle = '#3ccf8e'; ctx.setLineDash([6, 4]); ctx.strokeRect(Math.min(a.x, b.x), Math.min(a.y, b.y), Math.abs(b.x - a.x), Math.abs(b.y - a.y)); ctx.setLineDash([]); }
     // 커서 · 스냅
     if (this.cursor) {
@@ -417,6 +433,8 @@ class App {
     if (this.tool && a.mode === 'aim' && DRAG_CMDS.has(this.tool._cmd) && this.settings.dragDraw !== false && (!this.tool.fresh || this.tool.fresh())) {
       const w0 = this.tool.wants(); if (w0 === 'point' || w0 === 'both' || w0 === 'ent') a.dd = { s: { x: s.x, y: s.y }, cursor: this.cursor, snap: this.snap, hover: this.hover };
     }
+    // Ver 3.02: 자르기 · 연장 - 빈 곳에서 누르면 범위(상자 · 울타리) 후보
+    if (this.tool && this.tool.boxPick && a.mode === 'aim' && !this.hitTest(s, e.pointerType)) a.boxCand = true;
     if (!this.tool && a.mode === 'aim') { clearTimeout(this._lp); this._lp = setTimeout(() => this.longPress(a), 560); }
   }
   pMove(e) {
@@ -429,11 +447,19 @@ class App {
     a.x = s.x; a.y = s.y;
     if (!a.moved && Math.hypot(s.x - a.x0, s.y - a.y0) > (a.type === 'touch' ? 9 : 5)) {
       a.moved = true; clearTimeout(this._lp);
+      if (!a.boxCand && Date.now() - a.t0 >= 420) a.boxNo = true;   // Ver 3.02: 멈췄다 끌면 범위 아님
       if (a.dd && Date.now() - a.t0 < 420) this.dragFeed(a);   // Ver 3.01: 바로 끌면 = 그리기
       else a.dd = null;
       if (a.mode === 'grip' && !a.gt) { const t = new HJ.Tools.GripTool(this, a.grip); t._cmd = 'GRIP'; a.gt = t; this.tool = t; this.refreshPrompt(); }   // Ver 3.01: 끄는 동안 미리보기 · 크기 표시
     }
     if (a.mode === 'pan') { const v = this.view; v.cx = a.v0.cx - (s.x - a.x0) / v.k; v.cy = a.v0.cy + (s.y - a.y0) / v.k; this.cssTransform(); this.needOver = true; return; }
+    // Ver 3.02: 빈 곳에서 끌기 · 바로 끌기 = 범위, 누르고 멈췄다 끌기 = 겨누기
+    if (a.moved && a.mode === 'aim' && !a.boxNo && this.tool && this.tool.boxPick && (a.boxCand || Date.now() - a.t0 < 420)) { a.mode = 'box'; a.path = [{ x: a.x0, y: a.y0 }]; this.cursor = null; this.snap = null; this.hover = null; if (this.tool.c1) this.tool.c1 = null; }
+    if (a.mode === 'box') {   // Ver 3.02: 끄는 동안 지워질 조각을 빨갛게
+      const L = a.path[a.path.length - 1]; if (Math.hypot(s.x - L.x, s.y - L.y) > 5) a.path.push({ x: s.x, y: s.y });
+      const now = Date.now(); if (!this._bxT || now - this._bxT > 70) { this._bxT = now; try { this._boxPv = this.tool.regionPreview(this.boxRegion(a)); } catch (er) { this._boxPv = null; } }
+      this.needOver = true; return;
+    }
     const w = this.tool ? this.tool.wants() : 'sel';
     if (a.moved && a.mode === 'aim' && (w === 'sel' || w === 'win' || (w === 'ent' && a.type !== 'touch'))) { a.mode = 'win'; this.cursor = null; this.snap = null; }
     if (a.mode === 'win') { this.needOver = true; return; }
@@ -447,6 +473,7 @@ class App {
     if (cancel || a.done) { this.needOver = true; return; }
     if (a.mode === 'pan') { if (a.btn === 2 && !a.moved) { Object.assign(this.view, a.v0); this.cssTransform(); this.rightClick({ x: a.x, y: a.y }, 'mouse'); } this.needBase = true; return; }   // 오른쪽 단추: 끌면 화면 이동, 그냥 누르면 오른쪽 클릭 (Ver 2.00)
     if (a.mode === 'win') { this.windowSelect(P(a.x0, a.y0), P(a.x, a.y)); this.needOver = true; return; }
+    if (a.mode === 'box') { this._boxPv = null; const t = this.tool; if (t && t.region) { a.path.push({ x: a.x, y: a.y }); try { t.region(this.boxRegion(a)); } catch (er) { console.error(er); this.toast('오류: ' + er.message); } if (this.tool === t) this.refreshPrompt(); } this.needOver = true; return; }
     if (a.mode === 'grip') {
       if (a.moved) { this.updateCursor({ x: a.x, y: a.y }, a.type); const t = a.gt || new HJ.Tools.GripTool(this, a.grip); t._cmd = 'GRIP'; this.tool = t; t.point(this.pick()); if (a.type === 'touch') { this.cursor = null; this.snap = null; } this.needOver = true; }
       else {
@@ -460,6 +487,11 @@ class App {
     this.tap({ x: a.x, y: a.y }, a.type);
     if (a.type === 'touch') { this.cursor = null; this.snap = null; }
     this.needOver = true;
+  }
+  boxRegion(a) {   // Ver 3.02: 화면 범위 → 도면 좌표 (상자 = 걸침 · 울타리 = 그은 선)
+    if (this.tool && this.tool.fence) { const pts = a.path.concat([{ x: a.x, y: a.y }]).map(q => this.toModel(q.x, q.y)); return { path: pts.length > 1 ? pts : [pts[0], pts[0]] }; }
+    const p0 = this.toModel(a.x0, a.y0), p1 = this.toModel(a.x, a.y);
+    return { box: [Math.min(p0.x, p1.x), Math.min(p0.y, p1.y), Math.max(p0.x, p1.x), Math.max(p0.y, p1.y)] };
   }
   dragFeed(a) {   // Ver 3.01: 끌어서 그리기 - 누른 순간의 커서 · 스냅으로 첫 입력, 이어서 끄는 곳이 다음 점
     const d = a.dd; a.dd = null; if (!d || !this.tool) return;
@@ -1075,6 +1107,7 @@ class App {
     this.sheet('도움말 · 프로그램 정보', `
       <p><b>HJ-CAD Mobile Ver ${HJ.VERSION}</b> (${HJ.UPDATED}) · 작성자 Lee Ho Jeong<br><span class="note">데스크톱판 HJ-CAD Ver 3.03 기준 iPhone · iPad 판. 업무용으로 직접 개발한 프로그램이며 상용(유료) 소프트웨어를 포함하지 않습니다.</span></p>
       <div class="sec">조작</div>
+      <p class="note">· 자르기 · 연장 (Ver 3.02): 바로 끌면 상자 안에 걸친 부분을 모두 자릅니다 (끄는 동안 빨갛게 표시). [울타리]를 고르면 그은 선에 걸친 부분. 빈 곳을 두 번 눌러도 상자. 스플라인 · 타원도 잘립니다.</p>
       <p class="note">· 끌어서 그리기 (Ver 3.01): 선 · 사각형 · 원 · 치수는 누른 곳이 첫 점, 끌고 손을 뗀 곳이 다음 점입니다. 누르고 잠깐 멈췄다 끌면 확대경으로 겨누기. 치수 (자동)은 변을 누르거나 잡고 당기면 그 길이이고, 치수선은 외형선에서 띄워 놓입니다.</p>
       <p class="note">· 한 손가락: 누르고 끌면 확대경으로 정확한 점을 맞추고, 떼면 찍힙니다. 아무 명령도 없을 때 끌면 창 선택 (왼쪽→오른쪽 = 완전히 들어간 것, 오른쪽→왼쪽 = 걸친 것)<br>· 두 손가락: 화면 이동 · 확대 · 축소<br>· <b>두 손가락으로 톡</b> = 마우스 오른쪽 클릭: 명령 중이면 Enter(완료), 명령이 없으면 메뉴 (반복 · 고른 것 편집 · 치수 Ø 붙이기 · 전체 보기 · 실행취소 · 옵션). 아무것도 안 골랐으면 손가락 사이의 객체를 골라 메뉴를 엽니다 (iPad 마우스 · 트랙패드의 오른쪽 클릭도 같음)<br>· 두 번 누르기: 치수 → 치수 편집(공차 · 값 · 형상), 문자 → 고치기, 표제란 → 칸 고치기<br>· 도구 막대의 ▾ 표시 단추를 길게 누르기: 작성 방법 목록 (원 6가지 · 호 11가지 · 타원 · 스플라인 · 점 · 문자 · 해치 · 사각형 · 반지름 · 연속 치수)<br>· 길게 누르기: 그 객체의 속성<br>· 선택한 객체의 파란 손잡이를 끌면 끝점 · 꼭짓점 · 치수 위치를 바로 옮김<br>· 길이 · 좌표: 명령 줄 입력 칸 (x,y · @dx,dy · @길이&lt;각도 · 그냥 숫자 = 커서 방향 길이)<br>· 가로 화면: 도구 막대가 오른쪽 세로 열로 (휴대폰은 위쪽 단추가 왼쪽 세로 줄, 명령 줄은 그림 화면 위). 도구 막대의 접기 단추(⌄ · ›)로 접으면 그림 화면이 더 넓어지고, 그림 화면의 [도구] 단추로 다시 폄. 설정에서 '가로 화면 배치'를 끄면 예전 배치<br>· 스냅 단추를 길게 누르면 스냅 종류를 고릅니다<br>· iPad 키보드: 명령어를 바로 치고 Enter (L, C, TR …), Esc 취소, ⌘Z 실행취소, ⌘S 저장</p>
       <div class="sec">2차판 (Ver 2.00) 새 기능</div>
