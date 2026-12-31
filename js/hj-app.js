@@ -1,12 +1,18 @@
 /* HJ-CAD Mobile - 화면 · 조작 · 파일 · 패널 · 창 (iPhone · iPad · 마우스 · Apple Pencil)
-   Ver 1.00 (2026-12-31 최초 작성) 작성자: Lee Ho Jeong */
+   Ver 1.00 (2026-12-31 최초 작성) 작성자: Lee Ho Jeong
+   Ver 2.00 (2026-12-31 10:55) 2차판
+     · 두 손가락 톡 = 마우스 오른쪽 클릭 (명령 중 Enter, 명령이 없으면 메뉴: 반복 · 고른 것 편집 · 치수 Ø 붙이기/빼기 · 전체 보기 · 실행취소 · 옵션)
+       iPad 마우스 · 트랙패드 오른쪽 단추도 같음 (끌면 화면 이동) · 창을 연 손가락의 뒤늦은 click 으로 창이 바로 닫히던 문제
+     · 투상도 → 3D 자동 변환 (AUTO3D · A3D) · 기계요소 (HOLE · BOLT · MELEM · KEYWAY · BEARING · GEAR) ·
+       파라메트릭 구속 (GC* · DC* · AUTOCONSTRAIN · PARAMETERS) · LISP (LISP 창 · APPLOAD · c: 명령) 연결 - 도구 막대 [기계] [구속] [LISP]
+     · 명령 칸 추천 목록에 도구 막대 명령 · LISP 명령도 */
 (function () {
 'use strict';
 const HJ = window.HJ; const { P, add, sub, mul, dot, cross, len, dist, unit, perp, lerp, ang, polar, normA, normD } = HJ.V;
 const D2R = HJ.D2R, R2D = HJ.R2D, M = HJ.M, TAU = Math.PI * 2;
 const $ = id => document.getElementById(id);
 const esc = HJ.esc;
-HJ.VERSION = '1.00'; HJ.UPDATED = '2026-12-31';
+HJ.VERSION = '2.00'; HJ.UPDATED = '2026-12-31';
 Object.defineProperty(HJ, 'isArtifact', { get: () => !!(window.claude && window.claude.use) });   // claude.ai 미리보기 화면 안인가
 
 // ================================================================== 아이콘 (직접 그림, 24 × 24)
@@ -25,7 +31,14 @@ const IC = {
   dimdia: 'M12 4a8 8 0 1 0 0 16a8 8 0 1 0 0-16M6 18L18 6', dimang: 'M4 20h16M4 20L16 6M14 20a10 10 0 0 0-3-7', dimedit: 'M4 8v8M16 8v4M4 12h8M14 20l6-6-2-2-6 6v2z',
   text: 'M5 6h14M12 6v13', mtext: 'M4 6h16M4 10h16M4 14h10M4 18h13', leader: 'M4 20l8-8h8M4 20l1-4M4 20l4-1M14 8h6', dist: 'M3 17l14-14 4 4L7 21zM7 13l2 2M10 10l2 2M13 7l2 2',
   area: 'M4 18l3-12 10 2 3 10z', id: 'M12 3v4M12 17v4M3 12h4M17 12h4M12 9a3 3 0 1 0 0 6a3 3 0 1 0 0-6', revolve: 'M12 3v18M7 6c-3 2-3 10 0 12M17 6c3 2 3 10 0 12M5 18l2 0 0-2',
-  extrude: 'M4 9l8-5 8 5v8l-8 5-8-5zM4 9l8 5 8-5M12 14v8', zoomext: 'M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5', zin: 'M10 4a6 6 0 1 0 0 12a6 6 0 1 0 0-12M20 20l-5.5-5.5M7 10h6M10 7v6',
+  extrude: 'M4 9l8-5 8 5v8l-8 5-8-5zM4 9l8 5 8-5M12 14v8',
+  gch: 'M3 12h18M6 9v6M18 9v6', gcv: 'M12 3v18M9 6h6M9 18h6', gcpar: 'M5 18L14 5M10 19L19 6', gcperp: 'M5 19h14M12 19V5', gccoin: 'M4 20l8-8M12 12l8-8M12 9.5a2.5 2.5 0 1 0 0 5a2.5 2.5 0 1 0 0-5', gcconc: 'M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18M12 8a4 4 0 1 0 0 8a4 4 0 1 0 0-8',
+  gceq: 'M5 9h14M5 15h14', gcfix: 'M8 11V8a4 4 0 0 1 8 0v3M6 11h12v9H6z', gctan: 'M3 18h18M12 18a6 6 0 1 0 0-12a6 6 0 1 0 0 12', gccol: 'M3 17L9 11M13 9l8-6', gcsym: 'M12 3v18M4 8l4 4-4 4M20 8l-4 4 4 4',
+  dclin: 'M4 7v10M20 7v10M4 12h16M7 9l-3 3 3 3M17 9l3 3-3 3', dcali: 'M5 15L15 5M8 18L18 8M6.5 16.5L16.5 6.5', dcrad: 'M12 4a8 8 0 1 0 0 16a8 8 0 1 0 0-16M12 12l6-6', dcdia: 'M12 4a8 8 0 1 0 0 16a8 8 0 1 0 0-16M6 18L18 6', dcang: 'M4 20h16M4 20L16 6M13 20a9 9 0 0 0-2.5-6',
+  gcauto: 'M4 18l6-12 4 8 2-4 4 8M17 4l1 2 2 1-2 1-1 2-1-2-2-1 2-1z', params: 'M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0M14 4v4M8 10v4M16 16v4', gcdel: 'M5 7h14M9 7V4h6v3M7 7l1 13h8l1-13M10 11v6M14 11v6', gcbar: 'M3 12s3.5-6 9-6 9 6 9 6-3.5 6-9 6-9-6-9-6M12 9a3 3 0 1 0 0 6a3 3 0 1 0 0-6',
+  lisp: 'M8 4C5 4 5 8 5 12s0 8 3 8M16 4c3 0 3 4 3 8s0 8-3 8M10 9l4 6M14 9l-4 6', appload: 'M6 3h8l4 4v14H6zM14 3v4h4M12 10v7M9 14l3 3 3-3',
+  hole: 'M12 5a7 7 0 1 0 0 14a7 7 0 1 0 0-14M12 8.5a3.5 3.5 0 1 0 0 7a3.5 3.5 0 1 0 0-7M3 12h3M18 12h3M12 3v2M12 19v2', bolt: 'M3 8h5v8H3zM8 10h13v4H8zM11 10v4M14 10v4M17 10v4', melem: 'M12 4a8 8 0 1 0 6 2.7M12 8a4 4 0 1 0 3 1.4M17 4l2 2', keyway: 'M8.5 5.4A8 8 0 1 0 15.5 5.4M8.5 5.4V9h7V5.4',
+  bearing: 'M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18M12 8a4 4 0 1 0 0 8a4 4 0 1 0 0-8M12 4.5a1.7 1.7 0 1 0 0 .01M19.5 12a1.7 1.7 0 1 0 0 .01M12 19.5a1.7 1.7 0 1 0 0 .01M4.5 12a1.7 1.7 0 1 0 0 .01', gear: 'M12 8a4 4 0 1 0 0 8a4 4 0 1 0 0-8M11 2h2l.5 3 2 .8 2.4-1.8 1.4 1.4-1.8 2.4.8 2 3 .5v2l-3 .5-.8 2 1.8 2.4-1.4 1.4-2.4-1.8-2 .8-.5 3h-2l-.5-3-2-.8-2.4 1.8-1.4-1.4 1.8-2.4-.8-2-3-.5v-2l3-.5.8-2-1.8-2.4 1.4-1.4 2.4 1.8 2-.8z', auto3d: 'M3 4h7v5H3zM3 12h7v8H3zM13 9l4-3 4 3v8l-4 3-4-3zM13 9l4 3 4-3M17 12v8', zoomext: 'M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5', zin: 'M10 4a6 6 0 1 0 0 12a6 6 0 1 0 0-12M20 20l-5.5-5.5M7 10h6M10 7v6',
   zout: 'M10 4a6 6 0 1 0 0 12a6 6 0 1 0 0-12M20 20l-5.5-5.5M7 10h6', bg: 'M12 4a8 8 0 1 0 0 16zM12 4a8 8 0 0 1 0 16', lw: 'M4 6h16M4 12h16M4 18h16', grid: 'M4 4h.01M12 4h.01M20 4h.01M4 12h.01M12 12h.01M20 12h.01M4 20h.01M12 20h.01M20 20h.01',
   file: 'M6 3h8l4 4v14H6zM14 3v4h4', open: 'M3 7h7l2 2h9v10H3z', save: 'M5 3h12l3 3v15H5zM8 3v6h8V3M8 21v-7h8v7', sheet: 'M3 5h18v14H3zM13 13h8M13 16h8M13 13v6',
   print: 'M6 9V3h12v6M6 17H4v-8h16v8h-2M7 14h10v7H7z', pdf: 'M6 3h8l4 4v14H6zM9 13h2a1.5 1.5 0 0 0 0-3H9v6M14 10v6', img: 'M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4', gear: 'M12 9a3 3 0 1 0 0 6a3 3 0 1 0 0-6M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2',
@@ -37,13 +50,19 @@ const icon = (n, cls) => `<svg class="i ${cls || ''}" viewBox="0 0 24 24" aria-h
 HJ.icon = icon;
 
 const CATS = [
-  ['draw', '그리기'], ['modify', '수정'], ['dim', '치수'], ['annot', '주석'], ['3d', '3D'], ['query', '조회'], ['view', '보기'],
+  ['draw', '그리기'], ['modify', '수정'], ['dim', '치수'], ['annot', '주석'], ['mech', '기계'], ['param', '구속'], ['3d', '3D'], ['query', '조회'], ['lisp', 'LISP'], ['view', '보기'],
 ];
 const EXTRA = [   // 명령 표에 없는 도구 막대 단추
   ['SHEET', 'annot', '표준 양식', 'sheet'], ['ATTEDIT', 'annot', '표제란 고치기', 'sheet'],
-  ['REVOLVE', '3d', '회전체', 'revolve'], ['EXTRUDE', '3d', '돌출', 'extrude'],
+  ['AUTO3D', '3d', '투상도→3D', 'auto3d'], ['REVOLVE', '3d', '회전체', 'revolve'], ['EXTRUDE', '3d', '돌출', 'extrude'],
   ['ZOOMEXT', 'view', '전체 보기', 'zoomext'], ['ZOOMIN', 'view', '확대', 'zin'], ['ZOOMOUT', 'view', '축소', 'zout'], ['BG', 'view', '배경', 'bg'], ['LWT', 'view', '선 굵기', 'lw'], ['GRID', 'view', '그리드', 'grid'], ['LAYER', 'view', '레이어', 'layers'],
   ['PDFIN', 'annot', 'PDF 도면화', 'pdf'],
+  ['GCHORIZONTAL', 'param', '수평', 'gch'], ['GCVERTICAL', 'param', '수직', 'gcv'], ['GCPARALLEL', 'param', '평행', 'gcpar'], ['GCPERPENDICULAR', 'param', '직교', 'gcperp'], ['GCCOINCIDENT', 'param', '일치', 'gccoin'], ['GCCONCENTRIC', 'param', '동심', 'gcconc'],
+  ['GCEQUAL', 'param', '같음', 'gceq'], ['GCFIX', 'param', '고정', 'gcfix'], ['GCTANGENT', 'param', '접선', 'gctan'], ['GCCOLLINEAR', 'param', '동일선상', 'gccol'], ['GCSYMMETRIC', 'param', '대칭', 'gcsym'],
+  ['DCLINEAR', 'param', '선형 치수 구속', 'dclin'], ['DCALIGNED', 'param', '정렬 치수 구속', 'dcali'], ['DCRADIUS', 'param', '반지름 구속', 'dcrad'], ['DCDIAMETER', 'param', '지름 구속', 'dcdia'], ['DCANGULAR', 'param', '각도 구속', 'dcang'],
+  ['AUTOCONSTRAIN', 'param', '자동 구속', 'gcauto'], ['PARAMETERS', 'param', '매개변수', 'params'], ['DELCONSTRAINT', 'param', '구속 지우기', 'gcdel'], ['CONSTRAINTBAR', 'param', '구속 표시', 'gcbar'],
+  ['LISP', 'lisp', 'LISP 창', 'lisp'], ['APPLOAD', 'lisp', 'LISP 불러오기', 'appload'],
+  ['HOLE', 'mech', '구멍', 'hole'], ['BOLT', 'mech', '볼트·너트', 'bolt'], ['MELEM', 'mech', '멈춤링·키·핀', 'melem'], ['KEYWAY', 'mech', '키홈', 'keyway'], ['BEARING', 'mech', '베어링', 'bearing'], ['GEAR', 'mech', '평기어', 'gear'],
 ];
 const SNAPS = [['END', '끝점'], ['MID', '중간점'], ['CEN', '중심'], ['QUA', '사분점'], ['INT', '교차점'], ['INS', '삽입점'], ['NOD', '점'], ['PER', '수직'], ['NEA', '근처점']];
 const SNAPNAME = Object.fromEntries(SNAPS);
@@ -65,14 +84,14 @@ function serialize(doc) {
   const strip = (k, v) => (k === '_c' || k === '_lay' || k === '_v' || k === '_noGen') ? undefined : v;
   return JSON.parse(JSON.stringify({
     uid: doc.uid, name: doc.name, fileName: doc.fileName, ents: doc.ents, blocks: [...doc.blocks.values()], layers: [...doc.layers.values()], ltypes: [...doc.ltypes.values()],
-    styles: [...doc.styles.values()], dimstyles: [...doc.dimstyles.values()], header: doc.header, clayer: doc.clayer, seq: doc.seq, blkSeq: doc.blkSeq, view: doc.view, saved: Date.now(), dirty: doc.dirty,
+    styles: [...doc.styles.values()], dimstyles: [...doc.dimstyles.values()], header: doc.header, clayer: doc.clayer, seq: doc.seq, blkSeq: doc.blkSeq, view: doc.view, saved: Date.now(), dirty: doc.dirty, pcons: doc.pcons || null,
   }, strip));
 }
 function deserialize(o) {
   const d = new HJ.Doc(o.name); d.uid = o.uid; d.fileName = o.fileName || ''; d.ents = o.ents || []; d.blocks = new Map((o.blocks || []).map(b => [b.name, b]));
   d.layers = new Map((o.layers || []).map(l => [l.name.toUpperCase(), l])); if (!d.layers.has('0')) d.addLayer('0');
   d.ltypes = new Map((o.ltypes || []).map(l => [l.name.toUpperCase(), l])); d.styles = new Map((o.styles || []).map(s => [s.name.toUpperCase(), s])); d.dimstyles = new Map((o.dimstyles || []).map(s => [s.name.toUpperCase(), s]));
-  d.header = Object.assign(d.header, o.header || {}); d.clayer = o.clayer || '0'; d.seq = o.seq || (Math.max(0, ...d.ents.map(e => e.id || 0)) + 1); d.blkSeq = o.blkSeq || 1; d.view = o.view || null; d.dirty = !!o.dirty;
+  d.header = Object.assign(d.header, o.header || {}); d.clayer = o.clayer || '0'; d.seq = o.seq || (Math.max(0, ...d.ents.map(e => e.id || 0)) + 1); d.blkSeq = o.blkSeq || 1; d.view = o.view || null; d.dirty = !!o.dirty; if (o.pcons) d.pcons = o.pcons;
   return d;
 }
 
@@ -141,7 +160,7 @@ class App {
     $('pOpts').onclick = e => { const b = e.target.closest('button'); if (b && this.tool) { this.tool.option(b.dataset.o); this.refreshPrompt(); this.needOver = true; } };
     $('cmdSug').onclick = e => { const b = e.target.closest('button'); if (b) { $('pInput').value = ''; this.suggest(); this.command(b.dataset.cmd); } };
     $('keypad').onclick = e => { const b = e.target.closest('button[data-k]'); if (b) this.keypadKey(b.dataset.k); };
-    $('mask').onclick = () => { if (this._sheetCancel !== false) this.closeSheet(); };
+    $('mask').onclick = () => { if (Date.now() - (this._sheetT || 0) < 450) return; if (this._sheetCancel !== false) this.closeSheet(); };   // Ver 2.00: 창을 연 손가락의 뒤늦은 click 으로 바로 닫히지 않게
     $('shClose').onclick = () => this.closeSheet();
     $('fileIn').onchange = e => { const f = [...e.target.files]; e.target.value = ''; if (this._fileCb) { const cb = this._fileCb; this._fileCb = null; cb(f); } else this.openFiles(f); };
     // 도면 화면 포인터
@@ -197,6 +216,7 @@ class App {
     if (this.sel.size) { const ents = [...this.sel].map(id => doc.byId(id)).filter(Boolean).slice(0, 2500); r.drawOver(doc, ents, { color: acc2, w: 2, dash: [5, 3] }); }
     if (this.tool && this.tool.highlight) r.drawOver(doc, this.tool.highlight().filter(Boolean), { color: acc2, w: 2.5 });
     if (this.hover && (!this.sel.has(this.hover.id))) r.drawOver(doc, [this.hover], { color: acc, w: 2.5 });
+    if (HJ.PCons) { try { HJ.PCons.drawOverlay(this, ctx, r); } catch (e) { console.warn(e); } }   // Ver 2.00: 구속 표시
     // 손잡이
     if (!this.tool && this.sel.size && this.sel.size <= 60) {
       ctx.fillStyle = '#2f7cf6'; ctx.strokeStyle = '#fff'; ctx.lineWidth = 1;
@@ -302,7 +322,7 @@ class App {
     const s = this.pos(e); this.pointers.set(e.pointerId, Object.assign({ type: e.pointerType }, s));
     if (e.pointerType === 'touch' && this.pointers.size >= 2) { this.startGesture(); return; }
     if (this.gesture) return;
-    if (e.pointerType === 'mouse' && (e.button === 1 || e.button === 2)) { this.aim = { id: e.pointerId, type: 'mouse', mode: 'pan', x0: s.x, y0: s.y, x: s.x, y: s.y, v0: Object.assign({}, this.view) }; return; }
+    if (e.pointerType === 'mouse' && (e.button === 1 || e.button === 2)) { this.aim = { id: e.pointerId, type: 'mouse', mode: 'pan', btn: e.button, x0: s.x, y0: s.y, x: s.x, y: s.y, v0: Object.assign({}, this.view) }; return; }
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     const a = { id: e.pointerId, type: e.pointerType, x0: s.x, y0: s.y, x: s.x, y: s.y, t0: Date.now(), moved: false, mode: 'aim' };
     // 손잡이 누름
@@ -332,7 +352,7 @@ class App {
     const a = this.aim; if (!a || a.id !== e.pointerId) return;
     clearTimeout(this._lp); this.aim = null;
     if (cancel || a.done) { this.needOver = true; return; }
-    if (a.mode === 'pan') { this.needBase = true; return; }
+    if (a.mode === 'pan') { if (a.btn === 2 && !a.moved) { Object.assign(this.view, a.v0); this.cssTransform(); this.rightClick({ x: a.x, y: a.y }, 'mouse'); } this.needBase = true; return; }   // 오른쪽 단추: 끌면 화면 이동, 그냥 누르면 오른쪽 클릭 (Ver 2.00)
     if (a.mode === 'win') { this.windowSelect(P(a.x0, a.y0), P(a.x, a.y)); this.needOver = true; return; }
     if (a.mode === 'grip') {
       if (a.moved) { this.updateCursor({ x: a.x, y: a.y }, a.type); const t = new HJ.Tools.GripTool(this, a.grip); t._cmd = 'GRIP'; this.tool = t; t.point(this.pick()); }
@@ -356,21 +376,86 @@ class App {
   startGesture() {
     clearTimeout(this._lp); this.aim = null; this.cursor = null; this.snap = null;
     const [p1, p2] = [...this.pointers.values()];
-    this.gesture = { v0: Object.assign({}, this.view), m0: P((p1.x + p2.x) / 2, (p1.y + p2.y) / 2), d0: Math.max(10, Math.hypot(p1.x - p2.x, p1.y - p2.y)) };
+    this.gesture = { v0: Object.assign({}, this.view), m0: P((p1.x + p2.x) / 2, (p1.y + p2.y) / 2), d0: Math.max(10, Math.hypot(p1.x - p2.x, p1.y - p2.y)), t0: Date.now(), s0: [...this.pointers.entries()].map(([id, q]) => [id, q.x, q.y]), moved: false, n: this.pointers.size };
     this.needOver = true;
   }
   moveGesture() {
     const pts = [...this.pointers.values()]; if (pts.length < 2) return;
     const [p1, p2] = pts, g = this.gesture, m = P((p1.x + p2.x) / 2, (p1.y + p2.y) / 2), d = Math.max(10, Math.hypot(p1.x - p2.x, p1.y - p2.y));
+    if (!g.moved) for (const [id, x0, y0] of g.s0) { const q = this.pointers.get(id); if (q && Math.hypot(q.x - x0, q.y - y0) > 12) g.moved = true; }   // 두 손가락 톡 판단 (Ver 2.00)
     const v = this.view, k = Math.max(1e-7, Math.min(1e7, g.v0.k * d / g.d0));
     const mm = P((g.m0.x - this.W / 2) / g.v0.k + g.v0.cx, (this.H / 2 - g.m0.y) / g.v0.k + g.v0.cy);
     v.k = k; v.cx = mm.x - (m.x - this.W / 2) / k; v.cy = mm.y - (this.H / 2 - m.y) / k;
     this.cssTransform(); this.needOver = true;
   }
   endGesture() {
-    this.gesture = null; this.needBase = this.needOver = true;
+    const g = this.gesture; this.gesture = null; this.needBase = this.needOver = true;
     if (this.pointers.size === 1) { const id = [...this.pointers.keys()][0]; this.pointers.delete(id); }   // 남은 손가락은 무시
-    // 두 손가락으로 톡 (움직임 거의 없음) = 실행취소
+    // Ver 2.00: 두 손가락으로 톡 (짧게 · 거의 안 움직임) = 마우스 오른쪽 클릭
+    if (g && !g.moved && g.n === 2 && Date.now() - g.t0 < 450) {
+      Object.assign(this.view, g.v0); this.cssTransform();
+      this.rightClick(g.m0, 'touch');
+    }
+  }
+  // ---------------------------------------------------------------- 오른쪽 클릭 (두 손가락 톡 · 마우스 오른쪽 단추) - 데스크톱판과 같게
+  //   명령 중 = Enter, 명령이 없으면 메뉴: 반복 · 고른 것 편집 · 전체 보기 · 실행취소 · 다시실행 · 옵션
+  rightClick(s, type) {
+    try { navigator.vibrate && navigator.vibrate(8); } catch (e) { /* 없음 */ }
+    if (this.tool) { this.flashRC(s, 'Enter'); this.submit(); return; }
+    if (!this.doc) { this.fileMenu(); return; }
+    let picked = null;
+    if (!this.sel.size) { const e = this.hitTest(P(s.x, s.y), type); if (e) { this.sel.add(e.id); picked = e; this.afterSel && this.afterSel(); this.needOver = true; } }
+    this.contextMenu(s, picked);
+  }
+  flashRC(s, text) {   // 누른 자리에 잠깐 표시
+    const d = document.createElement('div'); d.className = 'rcflash'; d.textContent = text;
+    const r = $('stage').getBoundingClientRect(); d.style.left = (r.left + s.x) + 'px'; d.style.top = (r.top + s.y) + 'px';
+    document.body.appendChild(d); setTimeout(() => d.remove(), 650);
+  }
+  contextMenu(s, picked) {
+    this.closeContext();
+    const items = [], name = id => { const c = HJ.COMMANDS.find(x => x[0] === id); if (c) return [c[2], c[3]]; const x = EXTRA.find(y => y[0] === id); return x ? [x[2], x[3]] : [id, 'info']; };
+    if (this.lastCmd) { const [n, ic] = name(this.lastCmd); items.push(['rep', ic, '반복: ' + n, () => this.command(this.lastCmd)]); }
+    if (this.sel.size) {
+      items.push(['-']);
+      for (const id of ['ERASE', 'MOVE', 'COPY', 'ROTATE', 'MIRROR', 'SCALE', 'EXPLODE', 'OFFSET', 'ARRAY']) { const [n, ic] = name(id); items.push([id, ic, n, () => this.command(id), 'grid']); }
+      items.push(['prop', 'panel', '속성', () => this.openSide('prop')]);
+      const ents = [...this.sel].map(id => this.doc.byId(id)).filter(Boolean);
+      if (ents.some(e => e.t === 'DIMENSION')) { items.push(['dimed', 'dimedit', '치수 편집 · 공차', () => { const d = ents.find(e => e.t === 'DIMENSION'); if (d) this.editDim(d); }]); items.push(['dia', 'dimdia', '치수에 Ø 붙이기', () => this.dimDia(ents, true)]); items.push(['diaoff', 'dimdia', '치수에서 Ø 빼기', () => this.dimDia(ents, false)]); }
+      items.push(['REVOLVE', 'revolve', '회전체 (3D)', () => this.command('REVOLVE')], ['EXTRUDE', 'extrude', '돌출 (3D)', () => this.command('EXTRUDE')]);
+      if (HJ.Auto3D) items.push(['A3D', 'auto3d', '투상도 → 3D 자동 변환', () => this.command('AUTO3D')]);
+      items.push(['desel', 'esc', `선택 해제 (${this.sel.size}개)`, () => { this.sel.clear(); this.afterSel && this.afterSel(); this.needOver = true; }]);
+    } else if (HJ.Auto3D) { items.push(['-'], ['A3D', 'auto3d', '투상도 → 3D 자동 변환', () => this.command('AUTO3D')]); }
+    items.push(['-'], ['ZOOMEXT', 'zoomext', '전체 보기', () => this.fit()], ['undo', 'undo', '실행취소', () => this.undo()], ['redo', 'redo', '다시 실행', () => this.redo()]);
+    items.push(['-'], ['opt', 'gear', '옵션...', () => this.settingsSheet()]);
+    const m = document.createElement('div'); m.id = 'ctx'; m.setAttribute('role', 'menu');
+    const TNm = { LINE: '선', LWPOLYLINE: '폴리선', CIRCLE: '원', ARC: '호', ELLIPSE: '타원', SPLINE: '스플라인', TEXT: '문자', MTEXT: '여러 줄 문자', INSERT: '블록', DIMENSION: '치수', HATCH: '해치', POINT: '점', SOLID: '채운 면', LEADER: '지시선', TOLERANCE: '기하 공차' };
+    m.innerHTML = (picked ? `<div class="ctxh">${esc(TNm[picked.t] || picked.t)} 하나를 골랐습니다</div>` : this.sel.size ? `<div class="ctxh">고른 객체 ${this.sel.size}개</div>` : '') +
+      (() => { let h = '', grid = ''; const flush = () => { if (grid) { h += `<div class="ctxg">${grid}</div>`; grid = ''; } };
+        items.forEach((it, i) => { if (it[4] === 'grid') { grid += `<button class="ctxb" role="menuitem" data-i="${i}">${icon(it[1])}<span>${esc(it[2])}</span></button>`; return; } flush(); h += it[0] === '-' ? '<hr>' : `<button class="mi" role="menuitem" data-i="${i}">${icon(it[1])}<span class="grow">${esc(it[2])}</span></button>`; });
+        flush(); return h; })();
+    const cover = document.createElement('div'); cover.id = 'ctxCover';
+    document.body.appendChild(cover); document.body.appendChild(m);
+    const r = $('stage').getBoundingClientRect(), W = innerWidth, H = innerHeight, mw = m.offsetWidth, mh = m.offsetHeight;
+    let x = r.left + s.x + 6, y = r.top + s.y + 6; if (x + mw > W - 6) x = Math.max(6, r.left + s.x - mw - 6); if (y + mh > H - 6) y = Math.max(6, H - mh - 6);
+    m.style.left = x + 'px'; m.style.top = y + 'px';
+    cover.onpointerdown = e => { e.preventDefault(); this.closeContext(); };
+    cover.oncontextmenu = e => e.preventDefault();
+    m.onclick = e => { const b = e.target.closest('[data-i]'); if (!b) return; const it = items[+b.dataset.i]; this.closeContext(); it[3](); };
+    this._ctx = m;
+  }
+  closeContext() { for (const id of ['ctx', 'ctxCover']) { const el = document.getElementById(id); if (el) el.remove(); } this._ctx = null; }
+  dimDia(ents, on) {   // 데스크톱판 DIMDIA · DIMDIAOFF: 치수 글자 앞 Ø 붙이기 · 빼기 (4-<> → 4-Ø<>, 공차 · 맞춤은 그대로)
+    const dims = ents.filter(e => e.t === 'DIMENSION'); if (!dims.length) return;
+    const doc = this.doc; doc.begin(on ? '치수 Ø 붙이기' : '치수 Ø 빼기'); let n = 0;
+    for (const d of dims) {
+      const info = HJ.Dim.readInfo(d); let t = info.base == null || info.base === '' ? '<>' : String(info.base);
+      const has = /^(\d+-)?\s*[Ø⌀]/.test(t);
+      if (on && !has) t = t.replace(/^(\d+-)?/, m => m + 'Ø'); else if (!on && has) t = t.replace(/^(\d+-)?\s*[Ø⌀]\s*/, '$1'); else continue;
+      doc.modify(d); d.info = Object.assign({}, info, { base: t }); HJ.Dim.regen(doc, d); n++;
+    }
+    doc.commit(); this.redraw(true); this.renderProps && this.renderProps();
+    this.toast(n ? `치수 ${n}개 ${on ? 'Ø 붙임' : 'Ø 뺌'}` : (on ? '이미 Ø 가 붙어 있습니다' : 'Ø 가 붙은 치수가 없습니다'));
   }
   updateCursor(s, type) {
     const p = this.toModel(s.x, s.y);
@@ -394,6 +479,7 @@ class App {
   tap(s, type) {
     const tool = this.tool, w = tool ? tool.wants() : 'sel', p = this.pick() || this.toModel(s.x, s.y);
     if (!tool) {
+      if (HJ.PCons && HJ.PCons.tapLabel(this, s)) { this.lastTap = null; return; }   // Ver 2.00: 구속 표시를 누름 → 값 고치기 · 지우기
       const now = Date.now(), lt = this.lastTap;
       const e = this.hitTest(s, type);
       if (lt && now - lt.t < 380 && Math.hypot(s.x - lt.x, s.y - lt.y) < 24 && e) { this.lastTap = null; this.doubleTap(e); return; }
@@ -530,11 +616,19 @@ class App {
       U: () => this.undo(), UNDO: () => this.undo(), REDO: () => this.redo(), NEW: () => this.newDoc(), OPEN: () => this.pickFiles(), SAVE: () => this.saveDxf(), QSAVE: () => this.saveDxf(), SAVEAS: () => this.saveDxf(true),
       SHEET: () => this.sheetMenu(), SH: () => this.sheetMenu(), ATTEDIT: () => this.attEditTool(), ATE: () => this.attEditTool(), TB: () => this.attEditTool(),
       PLOT: () => this.print(), PRINT: () => this.print(), PDFIN: () => this.pickFiles(f => HJ.PdfIn.start(this, f[0]), '.pdf,application/pdf'),
+      HOLE: () => HJ.Mech.hole(this),
+      LISP: () => HJ.Lisp.console(this), VLIDE: () => HJ.Lisp.console(this), APPLOAD: () => HJ.Lisp.load(this), AP: () => HJ.Lisp.load(this),
+      ...Object.fromEntries(['GCHORIZONTAL', 'GCVERTICAL', 'GCPARALLEL', 'GCPERPENDICULAR', 'GCCOINCIDENT', 'GCCONCENTRIC', 'GCEQUAL', 'GCFIX', 'GCTANGENT', 'GCCOLLINEAR', 'GCSYMMETRIC', 'DCLINEAR', 'DCALIGNED', 'DCHORIZONTAL', 'DCVERTICAL', 'DCRADIUS', 'DCDIAMETER', 'DCANGULAR', 'AUTOCONSTRAIN', 'DELCONSTRAINT', 'PARAMETERS', 'CONSTRAINTBAR'].map(k => [k, () => HJ.PCons.start(this, k)])),
+      PARAM: () => HJ.PCons.start(this, 'PARAMETERS'), AUTOC: () => HJ.PCons.start(this, 'AUTOCONSTRAIN'), DELCON: () => HJ.PCons.start(this, 'DELCONSTRAINT'), HOLEWIZ: () => HJ.Mech.hole(this), BOLT: () => HJ.Mech.bolt(this), HEXBOLT: () => HJ.Mech.bolt(this, 'hex'), SOCKETBOLT: () => HJ.Mech.bolt(this, 'socket'), NUT: () => HJ.Mech.bolt(this),
+      MELEM: () => HJ.Mech.melem(this), SNAPRING: () => HJ.Mech.melem(this, 'c_shaft'), CIRCLIP: () => HJ.Mech.melem(this, 'c_shaft'), BORERING: () => HJ.Mech.melem(this, 'c_bore'), ERING: () => HJ.Mech.melem(this, 'e_ring'), PKEY: () => HJ.Mech.melem(this, 'key'), PIN: () => HJ.Mech.melem(this, 'ppin'), PWASHER: () => HJ.Mech.melem(this, 'pwasher'), SWASHER: () => HJ.Mech.melem(this, 'swasher'),
+      KEYWAY: () => HJ.Mech.keyway(this), BEARING: () => HJ.Mech.bearing(this), GEAR: () => HJ.Mech.gear(this), SPUR: () => HJ.Mech.gear(this),
+      AUTO3D: () => HJ.Auto3D.start(this), A3D: () => HJ.Auto3D.start(this), MODEL3D: () => HJ.Auto3D.start(this),
       REVOLVE: () => HJ.Solid.start(this, 'rev'), REV: () => HJ.Solid.start(this, 'rev'), EXTRUDE: () => HJ.Solid.start(this, 'ext'), EXT: () => HJ.Solid.start(this, 'ext'),
       SELECTALL: () => { if (!this.doc) return; for (const e of this.doc.ents) if (this.isVisible(e) && !this.isLocked(e)) this.sel.add(e.id); this.afterSel(); }, ALL: () => map.SELECTALL(),
       SETTINGS: () => this.settingsSheet(), HELP: () => this.about(), LAYSTD: () => { if (this.doc) { this.doc.addStdLayers(); this.renderLayers(); this.toast('기본 레이어 13개를 넣었습니다'); } },
     };
     if (map[up]) { if (!this.doc && !['NEW', 'OPEN', 'SHEET', 'SH', 'PDFIN', 'SETTINGS', 'HELP', 'BG'].includes(up)) { this.toast('먼저 도면을 열거나 새 도면을 만드세요'); return; } if (this.tool && !['ZOOMEXT', 'ZE', 'Z', 'ZOOMIN', 'ZOOMOUT', 'BG', 'LWT', 'GRID', 'LAYER', 'LA', 'PR'].includes(up)) this.escape(true); map[up](); return true; }
+    if (HJ.Lisp && this.doc && HJ.Lisp.has(this, up.replace(/^C:/, ''))) { this.escape(true); HJ.Lisp.run(this, up.replace(/^C:/, '')); return true; }   // Ver 2.00: 불러온 LISP 의 c: 명령
     this.toast(`'${id}' 명령을 찾지 못했습니다`); return false;
   }
   setToolObj(t) {
@@ -602,12 +696,14 @@ class App {
     const s = $('pInput').value.trim(), box = $('cmdSug');
     if (!s || (this.tool && /^[@\d.\-<,]/.test(s)) || /^[@\d.\-<,]/.test(s)) { box.style.display = 'none'; return; }
     const up = s.toUpperCase();
-    const list = HJ.COMMANDS.filter(c => c[0].startsWith(up) || c[4].some(a => a.startsWith(up)) || c[2].includes(s)).slice(0, 8);
+    const ext = EXTRA.map(x => [x[0], x[1], x[2], x[3], []]).concat(HJ.Lisp && this.doc ? HJ.Lisp.commands(this).map(n => [n, 'lisp', 'LISP ' + n, 'lisp', []]) : []);
+    const list = HJ.COMMANDS.concat(ext).filter(c => c[0].startsWith(up) || c[4].some(a => a.startsWith(up)) || c[2].includes(s)).slice(0, 8);
     if (!list.length) { box.style.display = 'none'; return; }
     box.innerHTML = list.map(c => `<button data-cmd="${c[0]}">${icon(c[3])}<span>${esc(c[2])}</span><small>${esc([c[0]].concat(c[4]).join(' · '))}</small></button>`).join('');
     box.style.display = 'block';
   }
   keyDown(e) {
+    if (this._ctx && e.key === 'Escape') { this.closeContext(); e.preventDefault(); return; }
     const tag = (e.target && e.target.tagName) || '';
     if ($('sheet').classList.contains('on')) { if (e.key === 'Escape') this.closeSheet(); return; }
     if ((tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') && e.target.id !== 'pInput') return;
@@ -769,7 +865,7 @@ class App {
     $('shTitle').textContent = title; $('shBody').innerHTML = body; $('shBody').onclick = null; $('shFoot').innerHTML = '';
     this._sheetCancel = opt && opt.modal ? false : true;
     for (const [label, cls, fn] of (foot || [])) { const b = document.createElement('button'); b.className = 'btn ' + (cls || ''); b.textContent = label; b.onclick = () => { const r = fn && fn(); if (r !== false) this.closeSheet(); }; $('shFoot').appendChild(b); }
-    $('sheet').classList.add('on'); $('mask').classList.add('on'); this.hideKeypad();
+    $('sheet').classList.add('on'); $('mask').classList.add('on'); this.hideKeypad(); this._sheetT = Date.now();
   }
   closeSheet() { $('sheet').classList.remove('on'); $('mask').classList.remove('on'); $('shBody').innerHTML = ''; if (this._onClose) { const f = this._onClose; this._onClose = null; f(); } }
   ask(title, val, cb) {
@@ -860,7 +956,9 @@ class App {
     this.sheet('도움말 · 프로그램 정보', `
       <p><b>HJ-CAD Mobile Ver ${HJ.VERSION}</b> (${HJ.UPDATED}) · 작성자 Lee Ho Jeong<br><span class="note">데스크톱판 HJ-CAD Ver 3.03 기준 iPhone · iPad 판. 업무용으로 직접 개발한 프로그램이며 상용(유료) 소프트웨어를 포함하지 않습니다.</span></p>
       <div class="sec">조작</div>
-      <p class="note">· 한 손가락: 누르고 끌면 확대경으로 정확한 점을 맞추고, 떼면 찍힙니다. 아무 명령도 없을 때 끌면 창 선택 (왼쪽→오른쪽 = 완전히 들어간 것, 오른쪽→왼쪽 = 걸친 것)<br>· 두 손가락: 화면 이동 · 확대 · 축소<br>· 두 번 누르기: 치수 → 치수 편집(공차 · 값 · 형상), 문자 → 고치기, 표제란 → 칸 고치기<br>· 길게 누르기: 그 객체의 속성<br>· 선택한 객체의 파란 손잡이를 끌면 끝점 · 꼭짓점 · 치수 위치를 바로 옮김<br>· 길이 · 좌표: 아래 입력 칸 (x,y · @dx,dy · @길이&lt;각도 · 그냥 숫자 = 커서 방향 길이)<br>· 스냅 단추를 길게 누르면 스냅 종류를 고릅니다<br>· iPad 키보드: 명령어를 바로 치고 Enter (L, C, TR …), Esc 취소, ⌘Z 실행취소, ⌘S 저장</p>
+      <p class="note">· 한 손가락: 누르고 끌면 확대경으로 정확한 점을 맞추고, 떼면 찍힙니다. 아무 명령도 없을 때 끌면 창 선택 (왼쪽→오른쪽 = 완전히 들어간 것, 오른쪽→왼쪽 = 걸친 것)<br>· 두 손가락: 화면 이동 · 확대 · 축소<br>· <b>두 손가락으로 톡</b> = 마우스 오른쪽 클릭: 명령 중이면 Enter(완료), 명령이 없으면 메뉴 (반복 · 고른 것 편집 · 치수 Ø 붙이기 · 전체 보기 · 실행취소 · 옵션). 아무것도 안 골랐으면 손가락 사이의 객체를 골라 메뉴를 엽니다 (iPad 마우스 · 트랙패드의 오른쪽 클릭도 같음)<br>· 두 번 누르기: 치수 → 치수 편집(공차 · 값 · 형상), 문자 → 고치기, 표제란 → 칸 고치기<br>· 길게 누르기: 그 객체의 속성<br>· 선택한 객체의 파란 손잡이를 끌면 끝점 · 꼭짓점 · 치수 위치를 바로 옮김<br>· 길이 · 좌표: 아래 입력 칸 (x,y · @dx,dy · @길이&lt;각도 · 그냥 숫자 = 커서 방향 길이)<br>· 스냅 단추를 길게 누르면 스냅 종류를 고릅니다<br>· iPad 키보드: 명령어를 바로 치고 Enter (L, C, TR …), Esc 취소, ⌘Z 실행취소, ⌘S 저장</p>
+      <div class="sec">2차판 (Ver 2.00) 새 기능</div>
+      <p class="note">· <b>[3D] 투상도 → 3D</b> (A3D): 도면 전체 또는 고른 범위의 투상도를 읽어 회전체 · 3면도 복원(제3각법 · 제1각법) · 돌출을 스스로 골라 3D 로 → STEP · STL 저장. 숨은선으로 구멍 깊이(관통 · 막힘 · 카운터보어)를 읽음<br>· <b>[기계]</b> 구멍 마법사(탭 · 관통 · 카운터보어 · 접시 · 드릴, 지시선) · 볼트 · 너트 · 와셔(육각 · 소켓 · 접시 · 둥근머리 · 작은 나사, 체결 길이 추천) · 멈춤링(C형 축용 · 구멍용 · E형) · 평행키 · 평행 핀 · 와셔 · 키홈 · 깊은 홈 볼 베어링 · 평기어(인벌류트) - 데스크톱판과 같은 규격 표<br>· <b>[구속]</b> 수평 · 수직 · 평행 · 직교 · 일치 · 동심 · 같음 · 고정 · 접선 · 동일선상 · 대칭, 치수 구속(이름 · 식 d2 = d1*2), 자동 구속, 매개변수 관리자 - 보라색 표시를 누르면 값 고치기 · 지우기. DXF 에 데스크톱판과 같은 형식으로 저장<br>· <b>[LISP]</b> LISP 창 · 파일 불러오기(.lsp) - (defun c:이름 ...) 은 명령으로 쓰고 이 기기에 저장됨. getpoint · ssget · entget · entmod · command(LINE · PLINE · CIRCLE · ARC · TEXT · MOVE · COPY …) 등</p>
       <div class="sec">명령어</div>
       <div class="scroll"><table style="width:100%;font-size:13px;border-collapse:collapse"><tbody>${cmds}</tbody></table></div>
       <div class="sec">저장 형식 · 한계</div>
@@ -1156,6 +1254,7 @@ HJ.toSVG = function (doc, bb, o) {
 // ================================================================== 시작
 function boot() {
   const app = new App(); window.hjApp = app;
+  if (HJ.Lisp) setTimeout(() => { try { HJ.Lisp.autoload(app); } catch (e) { /* 저장된 LISP 없음 */ } }, 400);   // Ver 2.00: 저장해 둔 LISP 의 c: 명령 되살리기
   if ('serviceWorker' in navigator && !HJ.isArtifact && location.protocol === 'https:') { navigator.serviceWorker.register('sw.js').catch(() => {}); }
 }
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();

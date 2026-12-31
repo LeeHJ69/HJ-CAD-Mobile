@@ -1,5 +1,6 @@
 /* HJ-CAD Mobile - 핵심: 수학 · 객체 모델 · 형상 계산 (스냅 · 교차 · 변환 · 간격띄우기 · 자르기 · 연장 · 모깎기)
    Ver 1.00 (2026-12-31 최초 작성) 작성자: Lee Ho Jeong
+   Ver 2.00 (2026-12-31 10:55) 묶음을 닫기 직전 파라메트릭 구속 다시 맞추기 (HJ.preCommit)
    데스크톱 HJ-CAD Ver 3.03 의 hjcad_geom / hjcad_doc / hjcad_edit 를 기준으로 iPhone · iPad 용으로 새로 작성 */
 (function () {
 'use strict';
@@ -168,6 +169,7 @@ class Doc {
   commit() {
     const tx = this.tx; if (!tx) return;
     if (--tx.depth > 0) return;
+    if (HJ.preCommit && !tx._noHook) { try { HJ.preCommit(this, tx); } catch (e) { console.warn('구속 다시 맞추기', e); } }   // Ver 2.00: 파라메트릭 구속
     this.tx = null;
     if (!tx.add.length && !tx.del.length && !tx.mod.size && !(tx.blk && tx.blk.size) && !tx.extra) return;
     // 바뀐 뒤 상태 기록

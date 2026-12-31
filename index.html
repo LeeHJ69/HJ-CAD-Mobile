@@ -162,6 +162,18 @@ svg.i{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.6;stro
 #kpShow{grid-column:1/-1;display:flex;align-items:center;gap:8px;font:20px ui-monospace,Menlo,monospace;padding:4px 8px;min-height:36px}
 #kpShow span{flex:1;color:var(--ink);overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 #kpShow small{font:12px -apple-system,sans-serif;color:var(--mut)}
+#ctxCover{position:fixed;inset:0;z-index:44;background:transparent}
+#ctx{position:fixed;z-index:45;min-width:220px;max-width:min(300px,92vw);max-height:min(76vh,640px);overflow:auto;background:var(--pan);border:1px solid #ffffff1f;border-radius:14px;padding:6px;box-shadow:0 12px 36px #000a}
+#ctx .mi{min-height:42px;padding:4px 8px;font-size:15px}
+#ctx .mi svg{width:22px;height:22px}
+#ctx hr{border:0;border-top:1px solid #ffffff1a;margin:4px 6px}
+#ctx .ctxg{display:grid;grid-template-columns:repeat(3,1fr);gap:2px;padding:2px 0}
+#ctx .ctxb{display:flex;flex-direction:column;align-items:center;gap:3px;padding:8px 2px 6px;border-radius:10px;font-size:12px;color:var(--ink)}
+#ctx .ctxb:active{background:var(--pan2)}
+#ctx .ctxb svg{width:22px;height:22px}
+#ctx .ctxh{color:var(--mut);font-size:12px;padding:6px 10px 4px}
+.rcflash{position:fixed;z-index:46;transform:translate(-50%,-150%);background:var(--acc);color:#fff;font-size:13px;font-weight:600;padding:4px 10px;border-radius:999px;pointer-events:none;animation:rcf .65s ease-out forwards}
+@keyframes rcf{0%{opacity:0;transform:translate(-50%,-110%)}20%{opacity:1}100%{opacity:0;transform:translate(-50%,-190%)}}
 #mask{position:fixed;inset:0;background:#0008;display:none;z-index:40}
 #sheet{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:min(560px,94vw);max-height:86vh;background:var(--pan);border:1px solid var(--line);border-radius:16px;display:none;flex-direction:column;z-index:41;box-shadow:0 20px 60px #000c}
 @media (max-width:600px){#sheet{left:0;right:0;top:auto;bottom:0;transform:none;width:auto;max-height:88vh;border-radius:16px 16px 0 0;padding-bottom:var(--sb)}}
@@ -179,6 +191,12 @@ svg.i{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.6;stro
 .fld{display:grid;gap:4px;margin:10px 0}
 .fld label{font-size:13px;color:var(--mut)}
 .fld input,.fld select,.fld textarea{width:100%}
+.pcrow{display:grid;grid-template-columns:minmax(0,.8fr) minmax(0,1.4fr) minmax(0,.8fr) 40px;gap:6px;align-items:center;margin:4px 0}
+.pcrow input{min-width:0}
+.pcrow .pcv{font:13px ui-monospace,Menlo,monospace;color:var(--mut);text-align:right}
+.pcrow .btn{padding:6px 0}
+.chk{display:flex;align-items:center;gap:10px;min-height:40px;font-size:15px;padding:2px 2px}
+.chk input{width:20px;height:20px;accent-color:var(--acc)}
 .row2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
 .prev{background:#000;border-radius:10px;padding:12px;font:18px -apple-system,"Apple SD Gothic Neo",sans-serif;color:#fff;min-height:48px;display:flex;align-items:center;gap:2px;overflow-x:auto}
 .prev .stk{display:inline-flex;flex-direction:column;font-size:12px;line-height:1.05;margin-left:2px}
@@ -213,6 +231,11 @@ svg.i{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.6;stro
 <script src="js/hj-tools.js"></script>
 <script src="js/hj-pdfin.js"></script>
 <script src="js/hj-3d.js"></script>
+<script src="js/hj-auto3d.js"></script>
+<script src="js/hj-mech-tables.js"></script>
+<script src="js/hj-mech.js"></script>
+<script src="js/hj-pcons.js"></script>
+<script src="js/hj-lisp.js"></script>
 <script src="js/hj-app.js"></script>
 </body>
 </html>

@@ -1,5 +1,6 @@
 /* HJ-CAD Mobile - DXF 읽기 · 쓰기 (DWG 는 LibreDWG 로 DXF 로 바꿔 읽음)
    Ver 1.00 (2026-12-31 최초 작성) 작성자: Lee Ho Jeong
+   Ver 2.00 (2026-12-31 10:55) 파라메트릭 구속 읽기 · 쓰기 (루트 사전 HJCAD_PARAM XRECORD - 데스크톱판과 같음), ENTITIES 뒤 OBJECTS 구역도 읽음
    · 읽기: R12 ~ R2018 ASCII DXF, 문자 인코딩 (R2007 이후 UTF-8 / 이전은 $DWGCODEPAGE, \U+ \M+ 코드), 블록 · 속성 · 치수 블록 · 해치 · OCS(뒤집힌 호)
    · 쓰기: R2018 (AC1032) - 데스크톱판과 같은 ezdxf 골격, 레이어 · 선종류 · 블록 · 치수 블록 · XDATA(HJCAD/HJDIM) 유지 */
 (function () {
@@ -104,13 +105,29 @@ function parse(input, name) {
       }
     } else if (sec === 'ENTITIES') {
       const r = readEntities(T, i, doc, fix, 'ENDSEC', paperBR);
-      i = r.i; doc.ents = r.ents;
+      i = r.i - 1; doc.ents = r.ents;   // Ver 2.00: ENDSEC 바로 뒤에서 멈춤 → 다음 구역(OBJECTS)도 읽음
+    } else if (sec === 'OBJECTS') {   // Ver 2.00: 파라메트릭 구속 (데스크톱판과 같은 HJCAD_PARAM 사전 XRECORD - 코드 1 조각을 이어 붙인 JSON)
+      const st = i; while (i < T.length && !(T[i][0] === 0 && T[i][1].trim() === 'ENDSEC')) i++;
+      try {
+        let ph = null;
+        for (let k = st; k < i - 1; k++) if (T[k][0] === 3 && T[k][1].trim() === 'HJCAD_PARAM' && T[k + 1][0] === 350) { ph = T[k + 1][1].trim(); break; }
+        if (ph) for (let k = st; k < i - 1; k++) if (T[k][0] === 0 && T[k][1].trim() === 'XRECORD' && T[k + 1][0] === 5 && T[k + 1][1].trim() === ph) {
+          let js = ''; for (let q = k + 2; q < i && T[q][0] !== 0; q++) if (T[q][0] === 1) js += T[q][1];
+          doc._pconsRaw = JSON.parse(js || '{}'); break;
+        }
+      } catch (er) { console.warn('구속 읽기', er); }
     } else {
       while (i < T.length && !(T[i][0] === 0 && T[i][1].trim() === 'ENDSEC')) i++;
     }
     i++;
   }
   for (const e of doc.ents) { if (!e.id) e.id = doc.newId(); doc.ensureLayer(e.layer); }
+  if (doc._pconsRaw) {   // 핸들 → 객체 번호
+    const hm = new Map(); for (const e of doc.ents) if (e._hd) hm.set(String(e._hd).toUpperCase(), e.id);
+    const raw = doc._pconsRaw; delete doc._pconsRaw;
+    const cons = (raw.cons || []).map(c => Object.assign({}, c, { refs: (c.refs || []).map(r => Object.assign({}, r, { h: hm.get(String(r.h).toUpperCase()) })) })).filter(c => c.refs.every(r => r.h != null));
+    doc.pcons = { cons, params: raw.params || {}, seq: raw.seq || cons.length + 1, bar: true };
+  }
   for (const b of doc.blocks.values()) for (const e of b.ents) { if (!e.id) e.id = doc.newId(); }
   if (!doc.layers.has((doc.clayer || '0').toUpperCase())) doc.clayer = '0';
   doc.dirty = false;
@@ -186,7 +203,7 @@ function makeCommon(g, fix) {
       continue;
     }
     switch (c) {
-      case 5: e.h = v.trim(); break;
+      case 5: e.h = e._hd = v.trim(); break;
       case 8: e.layer = fix(v.trim()) || '0'; break;
       case 6: e.lt = v.trim(); break;
       case 62: e.color = int(v); break;
@@ -554,13 +571,25 @@ function write(doc) {
 
   // ---- 객체
   const entOut = [], ew = new W('0'); ew.out = entOut;
-  for (const e of doc.ents) writeEnt(ew, e, MS, ctx);
+  ctx.hmap = new Map();
+  for (const e of doc.ents) { ctx.cur = e; writeEnt(ew, e, MS, ctx); }
+  ctx.cur = null;
 
   // ---- 범위
   let bb = [Infinity, Infinity, -Infinity, -Infinity];
   for (const e of doc.ents) { const b = HJ.entBBox ? HJ.entBBox(doc, e) : null; if (b && HJ.bboxValid(b)) bb = HJ.bboxUnion(bb, b); }
   if (!HJ.bboxValid(bb)) bb = [0, 0, 420, 297];
 
+  // Ver 2.00: 파라메트릭 구속 → 루트 사전의 HJCAD_PARAM XRECORD (코드 1, 240 글자씩 - 데스크톱판 Store.save 와 같음)
+  let pcObj = null;
+  if (doc.pcons && doc.pcons.cons && (doc.pcons.cons.length || Object.keys(doc.pcons.params || {}).length)) {
+    const cons = doc.pcons.cons.filter(c => c.refs.every(r => ctx.hmap.has(r.h))).map(c => Object.assign({}, c, { refs: c.refs.map(r => Object.assign({}, r, { h: ctx.hmap.get(r.h) })) }));
+    const js = JSON.stringify({ cons, params: doc.pcons.params || {}, seq: doc.pcons.seq || cons.length + 1 });
+    const xh = w.handle(), xw = new W('0'), xo = []; xw.out = xo;
+    xw.t(0, 'XRECORD'); xw.t(5, xh); xw.t(330, 'A'); xw.t(100, 'AcDbXrecord'); xw.t(280, 1);
+    for (let k = 0; k < Math.max(1, js.length); k += 240) xw.t(1, js.slice(k, k + 240));
+    pcObj = { h: xh, text: xo.join('\n') };
+  }
   const lay = doc.layer(doc.clayer) ? doc.clayer : '0';
   const rep = {
     '@@HANDSEED@@': w.h.toString(16).toUpperCase(), '@@CLAYER@@': clean(lay), '@@LTSCALE@@': fnum(doc.header.ltscale || 1), '@@CELTSCALE@@': fnum(doc.header.celtscale || 1),
@@ -570,12 +599,17 @@ function write(doc) {
     '@@BLOCKRECS@@': brOut.join('\n'), '@@BLOCKS@@': blkOut.join('\n'), '@@ENTITIES@@': entOut.join('\n'),
   };
   // 자리표시 줄 바꾸기 (내용이 없으면 줄째 뺌 - 빈 값 줄 '  1\n' 은 그대로 둠)
-  const txt = skel.replace(/@@[A-Z_]+@@(\n?)/g, (m, nl) => { const k = m.trim(); const v = rep[k]; if (v == null) return m; return v === '' ? '' : v + nl; });
+  let txt = skel.replace(/@@[A-Z_]+@@(\n?)/g, (m, nl) => { const k = m.trim(); const v = rep[k]; if (v == null) return m; return v === '' ? '' : v + nl; });
+  if (pcObj) {
+    const ent0 = '  3\nEZDXF_META\n350\n2D\n', iE = txt.indexOf(ent0), iEnd = txt.lastIndexOf('  0\nENDSEC\n  0\nEOF');
+    if (iE > 0 && iEnd > iE) { txt = txt.slice(0, iE + ent0.length) + `  3\nHJCAD_PARAM\n350\n${pcObj.h}\n` + txt.slice(iE + ent0.length, iEnd) + pcObj.text + '\n' + txt.slice(iEnd); }
+  }
   return txt.endsWith('\n') ? txt : txt + '\n';
 }
 
 function head(w, e, type, owner, sub, ctx) {
   w.t(0, type); const h = w.handle !== undefined ? ctx.w.handle() : ''; w.t(5, h); w.t(330, owner); w.t(100, 'AcDbEntity');
+  if (ctx.cur === e && e.id != null && ctx.hmap && !ctx.hmap.has(e.id)) ctx.hmap.set(e.id, h);
   w.t(8, clean(e.layer || '0'));
   if (e.lt && e.lt.toUpperCase() !== 'BYLAYER' && ctx.ltOk(e.lt)) w.t(6, e.lt.toUpperCase() === 'CONTINUOUS' ? 'Continuous' : e.lt);
   if (e.color != null && e.color !== 256) w.t(62, e.color);

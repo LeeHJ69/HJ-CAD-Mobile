@@ -1,5 +1,6 @@
 /* HJ-CAD Mobile - 3D: 회전체(REVOLVE) · 돌출(EXTRUDE) → 미리보기 · STL · STEP 저장
    Ver 1.00 (2026-12-31 최초 작성) 작성자: Lee Ho Jeong
+   Ver 2.00 (2026-12-31 10:55) Y 방향 면 · 구멍 여러 개인 면의 삼각 분할 고침 (STL · 부피), 미리보기가 새 모양마다 크기를 다시 잼
    STEP 은 평면 조각으로 이루어진 솔리드 (FACETED_BREP, AP214) - CAD 에서 솔리드로 열림 */
 (function () {
 'use strict';
@@ -85,17 +86,38 @@ function tris(f) {
   if (!f.holes || !f.holes.length) { if (f.o.length === 3) return [f.o]; if (f.o.length === 4) return [[f.o[0], f.o[1], f.o[2]], [f.o[0], f.o[2], f.o[3]]]; }
   // 면 평면으로 투영
   const n = normalOf(f.o), ax = Math.abs(n[0]) > Math.abs(n[1]) ? (Math.abs(n[0]) > Math.abs(n[2]) ? 0 : 2) : (Math.abs(n[1]) > Math.abs(n[2]) ? 1 : 2);
-  const i1 = ax === 0 ? 1 : 0, i2 = ax === 2 ? 1 : 2, flip = n[ax] < 0;
+  const i1 = ax === 0 ? 1 : 0, i2 = ax === 2 ? 1 : 2, flip = ax === 1 ? n[ax] > 0 : n[ax] < 0;   // Ver 2.00: Y 면은 (X, Z) 순서가 반대 방향
   const to2 = q => P(flip ? q[i2] : q[i1], flip ? q[i1] : q[i2]);
   let ring = f.o.map((q, i) => ({ p: to2(q), q, i }));
-  for (const h of (f.holes || [])) {   // 구멍 잇기: 구멍의 가장 오른쪽 점 → 보이는 바깥 점
-    const H = h.map(q => ({ p: to2(q), q }));
-    let hi = 0; H.forEach((x, k) => { if (x.p.x > H[hi].p.x) hi = k; });
-    const hp = H[hi].p; let best = -1, bd = Infinity;
-    ring.forEach((x, k) => { if (x.p.x >= hp.x - 1e-12) { const d = dist(x.p, hp); if (d < bd && visible(ring, hp, x.p)) { bd = d; best = k; } } });
-    if (best < 0) ring.forEach((x, k) => { const d = dist(x.p, hp); if (d < bd) { bd = d; best = k; } });
+  // 구멍 잇기 (Ver 2.00 다시 씀): 가장 오른쪽 구멍부터, 구멍의 가장 오른쪽 점에서 +x 로 쏜 선이 처음 닿는 바깥 변으로
+  const holes = (f.holes || []).map(h => h.map(q => ({ p: to2(q), q }))).filter(H => H.length >= 3);
+  holes.forEach(H => { H.mx = Math.max(...H.map(x => x.p.x)); });
+  holes.sort((a, b) => b.mx - a.mx);
+  for (const H of holes) {
+    let hi = 0; H.forEach((x, k) => { if (x.p.x > H[hi].p.x || (x.p.x === H[hi].p.x && x.p.y < H[hi].p.y)) hi = k; });
+    const M = H[hi].p; let bx = Infinity, bi = -1;
+    for (let k = 0; k < ring.length; k++) {
+      const A = ring[k].p, B = ring[(k + 1) % ring.length].p;
+      if ((A.y > M.y) === (B.y > M.y) && !(A.y === M.y && B.y === M.y)) { if (A.y === M.y && A.x >= M.x && A.x < bx) { bx = A.x; bi = k; } continue; }
+      if (A.y === B.y) continue;
+      const x = A.x + (M.y - A.y) * (B.x - A.x) / (B.y - A.y); if (x >= M.x - 1e-12 && x < bx) { bx = x; bi = A.x > B.x ? k : (k + 1) % ring.length; }
+    }
+    if (bi < 0) { let bd = Infinity; ring.forEach((x, k) => { const d = dist(x.p, M); if (d < bd) { bd = d; bi = k; } }); }
+    else {   // 삼각형 (M, I, P) 안의 오목 꼭짓점이 있으면 각도가 가장 작은 것
+      const I = P(bx, M.y), Pp = ring[bi].p; let best = bi, ba = Infinity;
+      if (!(Pp.x === I.x && Pp.y === I.y)) for (let k = 0; k < ring.length; k++) {
+        const q = ring[k].p; if (k === bi) continue;
+        const a0 = ring[(k - 1 + ring.length) % ring.length].p, c0 = ring[(k + 1) % ring.length].p;
+        if (cross(sub(q, a0), sub(c0, q)) > 0) continue;   // 볼록은 건너뜀
+        if (inTri(q, M, I, Pp) || inTri(q, M, Pp, I)) { const an = Math.abs(Math.atan2(q.y - M.y, q.x - M.x)); if (an < ba || (an === ba && dist(q, M) < dist(ring[best].p, M))) { ba = an; best = k; } }
+      }
+      bi = best;
+    }
+    // 같은 자리 점이 여럿이면 (앞서 이은 다리) M 쪽이 안쪽 각에 드는 것
+    { const V = ring[bi].p, cands = []; ring.forEach((x, k) => { if (x.p.x === V.x && x.p.y === V.y) cands.push(k); });
+      if (cands.length > 1) { const dA = Math.atan2(M.y - V.y, M.x - V.x); for (const k of cands) { const A = ring[(k - 1 + ring.length) % ring.length].p, C = ring[(k + 1) % ring.length].p; const a0 = Math.atan2(C.y - V.y, C.x - V.x), lim = HJ.V.normA(Math.atan2(A.y - V.y, A.x - V.x) - a0) || TAU, an = HJ.V.normA(dA - a0); if (an > 1e-12 && an < lim - 1e-12) { bi = k; break; } } } }
     const hs = H.slice(hi).concat(H.slice(0, hi + 1));
-    ring = ring.slice(0, best + 1).concat(hs, [ring[best]], ring.slice(best + 1));
+    ring = ring.slice(0, bi + 1).concat(hs, [ring[bi]], ring.slice(bi + 1));
   }
   const out = []; let pts = ring.slice(), guard = 0;
   while (pts.length > 3 && guard++ < 20000) {
@@ -108,7 +130,10 @@ function tris(f) {
       if (!ok) continue;
       out.push([a.q, b.q, c.q]); pts.splice(i, 1); cut = true; break;
     }
-    if (!cut) { pts.splice(0, 1); }
+    if (!cut) {   // 남은 것이 일직선 점뿐이면 그 점을 뺌 (Ver 2.00)
+      let k = pts.findIndex((b, i) => { const a = pts[(i - 1 + pts.length) % pts.length], c = pts[(i + 1) % pts.length]; return Math.abs(cross(sub(b.p, a.p), sub(c.p, b.p))) <= 1e-12 * (1 + dist(a.p, c.p) ** 2); });
+      pts.splice(k < 0 ? 0 : k, 1);
+    }
   }
   if (pts.length === 3) out.push(pts.map(x => x.q));
   return out;
@@ -166,12 +191,15 @@ function viewer(app, mesh, title, name, redo) {
   const cv = document.getElementById('v3'), ctx = cv.getContext('2d');
   let yaw = -0.7, pitch = 0.55, zoom = 1, tris_ = []; const ptr = new Map(); let g0 = null;
   const build = () => { tris_ = []; for (const f of mesh.faces) tris_.push({ poly: [f.o].concat(f.holes || []), n: normalOf(f.o) }); };
-  build();
-  let bb = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
-  for (const f of mesh.faces) for (const q of f.o) for (let i = 0; i < 3; i++) { bb[i] = Math.min(bb[i], q[i]); bb[i + 3] = Math.max(bb[i + 3], q[i]); }
-  const ctr = [(bb[0] + bb[3]) / 2, (bb[1] + bb[4]) / 2, (bb[2] + bb[5]) / 2], R = Math.max(1e-6, Math.hypot(bb[3] - bb[0], bb[4] - bb[1], bb[5] - bb[2]) / 2);
-  let vol = 0; for (const f of mesh.faces) for (const t of tris(f)) vol += vd(t[0], vc(t[1], t[2])) / 6;
-  document.getElementById('v3i').textContent = `크기 ${HJ.fmt(bb[3] - bb[0], 3)} × ${HJ.fmt(bb[4] - bb[1], 3)} × ${HJ.fmt(bb[5] - bb[2], 3)} mm · 부피 ${HJ.fmt(Math.abs(vol), 3)} mm³ · 면 ${mesh.faces.length}개 · 한 손가락: 돌리기, 두 손가락: 확대`;
+  let ctr = [0, 0, 0], R = 1;
+  const meas = () => {   // 크기 · 부피 (모양이 바뀔 때마다 다시)
+    const bb = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
+    for (const f of mesh.faces) for (const q of f.o) for (let i = 0; i < 3; i++) { bb[i] = Math.min(bb[i], q[i]); bb[i + 3] = Math.max(bb[i + 3], q[i]); }
+    ctr = [(bb[0] + bb[3]) / 2, (bb[1] + bb[4]) / 2, (bb[2] + bb[5]) / 2]; R = Math.max(1e-6, Math.hypot(bb[3] - bb[0], bb[4] - bb[1], bb[5] - bb[2]) / 2);
+    let vol = 0; for (const f of mesh.faces) for (const t of tris(f)) vol += vd(t[0], vc(t[1], t[2])) / 6;
+    document.getElementById('v3i').textContent = `크기 ${HJ.fmt(bb[3] - bb[0], 3)} × ${HJ.fmt(bb[4] - bb[1], 3)} × ${HJ.fmt(bb[5] - bb[2], 3)} mm · 부피 ${HJ.fmt(Math.abs(vol), 3)} mm³ · 면 ${mesh.faces.length}개 · 한 손가락: 돌리기, 두 손가락: 확대`;
+  };
+  build(); meas();
   const draw = () => {
     const dpr = Math.min(3, devicePixelRatio || 1), W = cv.clientWidth, H = cv.clientHeight; cv.width = W * dpr; cv.height = H * dpr;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.fillStyle = '#0b0e12'; ctx.fillRect(0, 0, W, H);
@@ -196,7 +224,7 @@ function viewer(app, mesh, title, name, redo) {
   cv.onpointerup = cv.onpointercancel = e => { ptr.delete(e.pointerId); if (ptr.size < 2) g0 = null; };
   cv.onwheel = e => { e.preventDefault(); zoom = Math.max(0.2, Math.min(20, zoom * Math.exp(-e.deltaY * 0.002))); draw(); };
   requestAnimationFrame(draw);
-  if (redo) redo.bind(m2 => { mesh = m2; build(); draw(); });
+  if (redo) redo.bind(m2 => { mesh = m2; build(); meas(); draw(); });
 }
 
 // ------------------------------------------------------------------ 명령
@@ -239,6 +267,6 @@ class SolidTool extends HJ.Tool {
 }
 HJ.Solid = {
   start(app, kind) { if (!app.doc) return; const t = new SolidTool(app, kind); t._cmd = kind === 'rev' ? 'REVOLVE' : 'EXTRUDE'; t._name = kind === 'rev' ? '회전체' : '돌출'; app.escape(true); app.setToolObj(t); },
-  revolve, extrude, toSTL, toSTEP, tris,
+  revolve, extrude, toSTL, toSTEP, tris, orient, viewer, loopToPts,
 };
 })();
