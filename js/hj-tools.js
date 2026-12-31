@@ -1,5 +1,6 @@
 /* HJ-CAD Mobile - 명령 도구 (그리기 · 수정 · 치수 · 조회)
    Ver 1.00 (2026-12-31 최초 작성) 작성자: Lee Ho Jeong
+   Ver 3.01 (2026-12-31 17:45) 사각형 변 · 정다각형 중심 그립, 변 밀기(이어진 선 따라옴) · 끄는 동안 크기 표시 · 숫자 입력, Tool.fresh()
    명령 이름 · 별칭은 데스크톱판 hjcad_commands 와 같게 (L · PL · C · A · REC · M · CO · RO · MI · SC · O · TR · EX · F · CHA · E · X · D · DLI …) */
 (function () {
 'use strict';
@@ -299,6 +300,7 @@ function splitAtIntersections(ents) {   // 선 · 호를 서로의 교차점에�
 HJ.splitAtIntersections = splitAtIntersections;
 
 // ================================================================== 수정 명령 (선택 → 기준점 → 다음 점)
+HJ.Tool.prototype.fresh = function () { return !this.pts || this.pts.length === 0; };   // Ver 3.01: 처음 상태 (끌어서 그리기)
 class SelTool extends Tool {   // 고른 객체가 필요한 명령의 바탕
   constructor(app) { super(app); this.sel = null; }
   wants() { return this.sel ? 'point' : 'sel'; }
@@ -578,26 +580,113 @@ class IdTool extends Tool { prompt() { return { t: '좌표를 볼 점', inp: 'pt
 
 // ================================================================== 손잡이 편집 (그립)
 class GripTool extends Tool {
-  constructor(app, g) { super(app); this.g = g; this.pts = [g.p]; }
-  prompt() { return { t: '손잡이를 옮길 곳 (끌어서 놓기 또는 누르기)', inp: 'pt' }; }
+  // Ver 3.01: 선 가운데 · 폴리선 변 가운데 = 변 밀기 (변과 직각으로, 붙은 선 · 폴리선 끝도 함께 늘어남 - 데스크톱판 EdgePush),
+  //   정다각형 중심 = 옮기기, 정다각형 꼭짓점 = 크기 · 회전, 끄는 동안 크기 표시 (가로 50 → 62), 숫자 = 그 크기로
+  constructor(app, g) { super(app); this.g = g; this.pts = [g.p]; this.prep(); }
+  prep() {
+    const e = this.doc.byId(this.g.id), g = this.g; this.push = null; this.att = [];
+    if (!e) return;
+    let a, b, idx = [];
+    if (e.t === 'LINE' && g.k === 'm') { a = e.a; b = e.b; }
+    if (e.t === 'LWPOLYLINE' && g.k === 's') { const n = e.v.length; a = e.v[g.i]; b = e.v[(g.i + 1) % n]; idx = [g.i, (g.i + 1) % n]; }
+    if (!a) return;
+    const u = unit(sub(b, a)); if (!len(u)) return;
+    this.push = { n: perp(u), olds: [P(a.x, a.y), P(b.x, b.y)], idx };
+    // 붙은 객체 (끝점이 옮길 꼭짓점과 같은 자리)
+    if (this.app.settings.gripAttach !== false) {
+      const tol = 1e-6 * Math.max(1, len(sub(b, a)));
+      for (const o of this.doc.ents) {
+        if (o === e || !this.app.isVisible(o) || this.app.isLocked(o)) continue;
+        const hits = [];
+        if (o.t === 'LINE') { this.push.olds.forEach((q, j) => { if (dist(o.a, q) < tol) hits.push(['a', j]); if (dist(o.b, q) < tol) hits.push(['b', j]); }); }
+        else if (o.t === 'LWPOLYLINE') o.v.forEach((v, vi) => this.push.olds.forEach((q, j) => { if (dist(v, q) < tol) hits.push([vi, j]); }));
+        if (hits.length) this.att.push({ id: o.id, hits });
+      }
+    }
+  }
+  prompt() { return { t: this.live(this.cur || this.g.p) || '손잡이를 옮길 곳 (끌어서 놓기 또는 누르기)', inp: 'pt' }; }
+  rectInfo(e) {   // 닫힌 직사각형의 변 → [이름, 마주 보는 변까지 거리, 바깥 방향]
+    if (e.t !== 'LWPOLYLINE' || !e.closed || e.v.length !== 4 || e.v.some(v => v.b) || this.g.k !== 's') return null;
+    const i = this.g.i, a = e.v[i], b = e.v[(i + 1) % 4], c = e.v[(i + 2) % 4], d = e.v[(i + 3) % 4];
+    const u = unit(sub(b, a)), w = unit(sub(c, d)); if (Math.abs(cross(u, w)) > 1e-6) return null;
+    const n = perp(u), sd = dot(sub(lerp(a, b, 0.5), c), n), out = sd >= 0 ? n : mul(n, -1);
+    const name = Math.abs(u.x) > Math.abs(u.y) ? '세로' : '가로';
+    return [name, Math.abs(sd), out];
+  }
+  amount(p) { return this.push ? dot(sub(p, this.g.p), this.push.n) : 0; }
+  live(p) {
+    const e = this.doc.byId(this.g.id), g = this.g, f = v => HJ.fmt(v, 3); if (!e || !p) return '';
+    if (this.push) { const ri = this.rectInfo(e), d = this.amount(p); if (ri) { const s = Math.sign(dot(ri[2], this.push.n)) || 1; return `변 밀기 · ${ri[0]} ${f(ri[1])} → ${f(ri[1] + s * d)}  (숫자 = 그 ${ri[0]}${this.att.length ? ` · 붙은 객체 ${this.att.length}개 함께` : ''})`; } return `변 밀기 ${f(d)}  (숫자 = 그 거리${this.att.length ? ` · 붙은 객체 ${this.att.length}개 함께` : ''})`; }
+    if (e.t === 'LINE' && (g.k === 'a' || g.k === 'b')) { const o = g.k === 'a' ? e.b : e.a; return `선 길이 ${f(dist(e.a, e.b))} → ${f(dist(o, p))}  (숫자 = 그 길이)`; }
+    if (e.t === 'CIRCLE' && g.k === 'q') return `반지름 ${f(e.r)} → ${f(dist(e.c, p))} · 지름 ${f(dist(e.c, p) * 2)}  (숫자 = 반지름)`;
+    if (e.t === 'ARC' && g.k === 'm') return `반지름 ${f(e.r)} → ${f(dist(e.c, p))}  (숫자 = 반지름)`;
+    if (e.t === 'LWPOLYLINE' && g.k === 'v' && regCenter(e)) { const c = regCenter(e); return `정다각형 크기 · 회전 - 외접원 반지름 ${f(dist(c, e.v[0]))} → ${f(dist(c, p))}`; }
+    return '';
+  }
+  input(s) {   // 숫자: 그 크기로
+    const v = HJ.UI && HJ.UI.num ? HJ.UI.num(s) : parseFloat(s); if (v == null || !isFinite(v)) return false;
+    const e = this.doc.byId(this.g.id), g = this.g, cur = this.cur || this.g.p; if (!e) return false;
+    let p = null;
+    if (this.push) { const ri = this.rectInfo(e); if (ri) { const s2 = Math.sign(dot(ri[2], this.push.n)) || 1; p = add(this.g.p, mul(this.push.n, s2 * (v - ri[1]))); } else { const sg = Math.sign(this.amount(cur)) || 1; p = add(this.g.p, mul(this.push.n, sg * v)); } }
+    else if (e.t === 'LINE' && (g.k === 'a' || g.k === 'b')) { const o = g.k === 'a' ? e.b : e.a, me = g.k === 'a' ? e.a : e.b; p = add(o, mul(unit(sub(me, o)), v)); }
+    else if ((e.t === 'CIRCLE' && g.k === 'q') || (e.t === 'ARC' && g.k === 'm')) { if (!(v > 0)) return false; p = add(e.c, mul(unit(sub(this.g.p, e.c)), v)); }
+    if (!p) return false; this.point(p); return true;
+  }
   apply(e, p, doc) {
     const g = this.g, k = g.k;
+    if (this.push && (k === 'm' || k === 's')) {   // 변 밀기
+      const d = mul(this.push.n, this.amount(p));
+      if (e.t === 'LINE') { e.a = add(e.a, d); e.b = add(e.b, d); }
+      else for (const i of this.push.idx) { const v = e.v[i]; e.v[i] = Object.assign({}, v, { x: v.x + d.x, y: v.y + d.y }); }
+      return d;
+    }
     switch (e.t) {
       case 'LINE': if (k === 'a') e.a = p; else if (k === 'b') e.b = p; else { const v = sub(p, g.p); e.a = add(e.a, v); e.b = add(e.b, v); } break;
       case 'CIRCLE': if (k === 'c') e.c = p; else e.r = Math.max(1e-6, dist(e.c, p)); break;
       case 'ARC': if (k === 'c') e.c = p; else if (k === 'm') e.r = Math.max(1e-6, dist(e.c, p)); else if (k === 's') e.a1 = normD(ang(e.c, p) * R2D); else e.a2 = normD(ang(e.c, p) * R2D); break;
       case 'ELLIPSE': e.c = p; break;
-      case 'LWPOLYLINE': { const v = e.v[g.i]; if (v) { v.x = p.x; v.y = p.y; } break; }
+      case 'LWPOLYLINE': {
+        if (k === 'pc') { const v = sub(p, g.p); e.v = e.v.map(q => Object.assign({}, q, { x: q.x + v.x, y: q.y + v.y })); break; }
+        const c = regCenter(e);
+        if (c && k === 'v') { const r0 = dist(c, g.p), r1 = dist(c, p); if (r0 < 1e-12) break; const s = r1 / r0, rot = ang(c, p) - ang(c, g.p), cs = Math.cos(rot), sn = Math.sin(rot); e.v = e.v.map(q => { const dx = (q.x - c.x) * s, dy = (q.y - c.y) * s; return Object.assign({}, q, { x: c.x + dx * cs - dy * sn, y: c.y + dx * sn + dy * cs }); }); break; }
+        const v = e.v[g.i]; if (v) e.v[g.i] = Object.assign({}, v, { x: p.x, y: p.y }); break;
+      }
       case 'POINT': e.p = p; break;
       case 'TEXT': case 'MTEXT': case 'INSERT': { const v = sub(p, g.p); HJ.xformEnt(e, M.T(v.x, v.y), doc); break; }
       case 'DIMENSION': if (k === 'p11') { e.p11 = p; e.f70 = (e.f70 || 0) | 128; } else e[k] = p; HJ.Dim.regen(doc, e); break;
       case 'LEADER': e.pts[g.i] = p; break;
       default: { const v = sub(p, g.p); HJ.xformEnt(e, M.T(v.x, v.y), doc); }
     }
+    return null;
   }
-  point(p) { const e = this.doc.byId(this.g.id); if (e) this.tx('손잡이 편집', d => { d.modify(e); this.apply(e, P(p.x, p.y), d); }); this.done(); }
-  preview() { const e = this.doc.byId(this.g.id); if (!e || !this.cur) return []; const c = HJ.clone(e); if (c.t === 'DIMENSION') { const tmp = this.doc; const keep = c.blk; c.blk = null; this.apply(c, this.cur, tmp); const out = HJ.items(tmp, c).map(it => it.e); tmp.blocks.delete(c.blk); c.blk = keep; return out; } this.apply(c, this.cur, null); return [c]; }
+  moveAttached(o, d) {   // 붙은 객체의 끝을 같이 옮김
+    const a = this.att.find(x => x.id === o.id); if (!a) return;
+    for (const [w] of a.hits) { if (w === 'a') o.a = add(o.a, d); else if (w === 'b') o.b = add(o.b, d); else { const v = o.v[w]; o.v[w] = Object.assign({}, v, { x: v.x + d.x, y: v.y + d.y }); } }
+  }
+  point(p) {
+    const e = this.doc.byId(this.g.id);
+    if (e) this.tx('손잡이 편집', d => { d.modify(e); const dv = this.apply(e, P(p.x, p.y), d); if (dv && this.att.length) for (const a of this.att) { const o = d.byId(a.id); if (o) { d.modify(o); this.moveAttached(o, dv); } } });
+    this.done();
+  }
+  preview() {
+    const e = this.doc.byId(this.g.id); if (!e || !this.cur) return [];
+    const c = HJ.clone(e);
+    if (c.t === 'DIMENSION') { const tmp = this.doc; const keep = c.blk; c.blk = null; this.apply(c, this.cur, tmp); const out = HJ.items(tmp, c).map(it => it.e); tmp.blocks.delete(c.blk); c.blk = keep; return out; }
+    const dv = this.apply(c, this.cur, null), out = [c];
+    if (dv) for (const a of this.att.slice(0, 50)) { const o = this.doc.byId(a.id); if (!o) continue; const oc = HJ.clone(o); this.moveAttached(oc, dv); out.push(oc); }
+    return out;
+  }
 }
+// Ver 3.01: 폴리선 변 가운데 (호 변은 호의 가운데)
+function segMid(a, b) { const m = lerp(a, b, 0.5), bu = a.b || 0; if (!bu) return P(m.x, m.y); const u = unit(sub(b, a)), c = dist(a, b); return add(m, mul(P(u.y, -u.x), bu * c / 2)); }
+// 정다각형이면 중심
+function regCenter(e) {
+  if (!e.closed || e.v.length < 3 || e.v.some(v => v.b)) return null;
+  const n = e.v.length, c = P(e.v.reduce((s, v) => s + v.x, 0) / n, e.v.reduce((s, v) => s + v.y, 0) / n), r0 = dist(c, e.v[0]), s0 = dist(e.v[0], e.v[1]);
+  for (let i = 0; i < n; i++) { if (Math.abs(dist(c, e.v[i]) - r0) > 1e-6 * Math.max(1, r0) || Math.abs(dist(e.v[i], e.v[(i + 1) % n]) - s0) > 1e-6 * Math.max(1, s0)) return null; }
+  return c;
+}
+HJ.segMid = segMid; HJ.regCenter = regCenter;
 // 객체의 손잡이 목록
 HJ.grips = function (e) {
   const g = (k, p, i) => ({ id: e.id, k, p, i });
@@ -606,7 +695,12 @@ HJ.grips = function (e) {
     case 'CIRCLE': return [g('c', e.c), g('q', P(e.c.x + e.r, e.c.y)), g('q', P(e.c.x, e.c.y + e.r)), g('q', P(e.c.x - e.r, e.c.y)), g('q', P(e.c.x, e.c.y - e.r))];
     case 'ARC': { const sw = normA((e.a2 - e.a1) * D2R) || TAU; return [g('c', e.c), g('s', polar(e.c, e.r, e.a1 * D2R)), g('e', polar(e.c, e.r, e.a2 * D2R)), g('m', polar(e.c, e.r, e.a1 * D2R + sw / 2))]; }
     case 'ELLIPSE': return [g('c', e.c)];
-    case 'LWPOLYLINE': return e.v.map((v, i) => g('v', P(v.x, v.y), i));
+    case 'LWPOLYLINE': {   // Ver 3.01: 꼭짓점 + 변 가운데 (변 밀기) + 정다각형 중심 (데스크톱판과 같음)
+      const n = e.v.length, out = e.v.map((v, i) => g('v', P(v.x, v.y), i));
+      for (let i = 0; i < (e.closed ? n : n - 1); i++) out.push(g('s', segMid(e.v[i], e.v[(i + 1) % n]), i));
+      const rc = regCenter(e); if (rc) out.push(g('pc', rc));
+      return out;
+    }
     case 'POINT': return [g('p', e.p)];
     case 'TEXT': return [g('p', (e.ha || e.va) && e.p2 ? e.p2 : e.p)];
     case 'MTEXT': case 'INSERT': return [g('p', e.p)];

@@ -1,5 +1,6 @@
 /* HJ-CAD Mobile - 3차판 치수 · 주석 · 편의 기능 (데스크톱판 HJ-CAD 와 같은 명령)
    Ver 3.00 (2026-12-31 15:25 최초 작성) 작성자: Lee Ho Jeong
+   Ver 3.01 (2026-12-31 17:45) 치수 (자동) 새로: 변 누르기 · 잡고 당기기 = 그 길이, 원 Ø · 호 R, 치수선을 외형선에서 바깥으로 띄움, 빠른 치수도 띄움
    치수: 연속 · 기준선 · 빠른 치수 · 호 길이 · 세로좌표 · 기하 공차 · 데이텀 · 표면 거칠기 · 다듬질 기호 · Ø 붙이기/빼기 · 검사 치수 · 꺾인 치수선 ·
          꺾인 반지름 · 치수 끊기 · 치수 간격 · 도면 축척 · 측정 배율 · 전체 축척 · 치수 스타일 · 치수 업데이트 · 치수 문자 맞춤
    주석: 다중 지시선 · 표 · 문자 축척 · 문자 자리맞추기 · 문자 스타일 · 부품번호 풍선
@@ -73,6 +74,9 @@ class QDimTool extends SelTool {
     const key = q => horiz ? q.x : q.y, uniq = [];
     for (const q of pts.slice().sort((a, b) => key(a) - key(b))) if (!uniq.length || Math.abs(key(q) - key(uniq[uniq.length - 1])) > 1e-6) uniq.push(q);
     const doc = this.doc, out = [], dli = (dimSt(doc).dimdli || 3.75) * (dimSt(doc).dimscale || 1) * 2;
+    { const st = dimSt(doc), off = Math.max(st.dimdli || 3.75, (st.dimtxt || 2.5) * 2.5) * (st.dimscale || 1), gap = Math.max(off * 0.6, 22 / this.app.view.k);   // Ver 3.01: 외형선 위에 얹히지 않게
+      if (horiz && p.y < bb[3] + gap && p.y > bb[1] - gap) p = P(p.x, p.y >= (bb[1] + bb[3]) / 2 ? bb[3] + off : bb[1] - off);
+      if (!horiz && p.x < bb[2] + gap && p.x > bb[0] - gap) p = P(p.x >= (bb[0] + bb[2]) / 2 ? bb[2] + off : bb[0] - off, p.y); }
     if (this.mode === 'O') { const o = uniq[0]; for (const q of uniq) out.push(HJ.Dim.ordinate(doc, o, q, horiz ? P(q.x, p.y) : P(p.x, q.y), horiz)); return out; }
     for (let i = 1; i < uniq.length; i++) {
       const a = this.mode === 'B' ? uniq[0] : uniq[i - 1], b = uniq[i];
@@ -716,6 +720,128 @@ function layMrg(app) {
       doc.commit(); app.renderLayers && app.renderLayers(); app.toast(`${src.length}개 레이어를 '${tgt}' 로 합쳤습니다`);
     }]]);
 }
+
+// ================================================================== Ver 3.01: 치수 (자동 인식) - 데스크톱판 DimSmartTool 처럼
+//   변(선 · 폴리선 변)을 누르거나 잡고 당기면 그 길이, 원 = 지름, 호 = 반지름, 점 근처를 누르면 그 점 (두 점 치수)
+//   치수선은 외형선에서 떨어진 바깥쪽에 놓임 (너무 가까이 누르면 기본 간격만큼 띄움), 고르면 바로 미리 보이고 ✓ = 그 자리에
+const STRONG = ['END', 'INT', 'CEN', 'NOD', 'INS', 'PER'];   // 사분점(QUA)은 원 둘레를 누른 것으로 = 지름 · 반지름
+class SmartDimTool extends Tool {
+  constructor(app, mode) { super(app); this.fixMode = mode || null; this.reset(); }
+  reset() { this.st = 'obj'; this.pts = []; this.obj = null; this.mode = this.fixMode; }
+  fresh() { return this.st === 'obj' && !this.pts.length; }
+  wants() { return this.st === 'obj' && !this.pts.length ? 'both' : 'point'; }
+  marks() { return this.obj && this.obj.k === 'L' && !this.obj.e ? [this.obj.a, this.obj.b] : this.pts; }
+  prompt() {
+    if (this.st === 'loc') { const v = this.value(); return { t: `치수 위치 (✓ = 바깥 기본 자리) · ${v}`, opts: this.obj.k === 'L' ? [['h', '수평'], ['v', '수직'], ['aligned', '정렬'], ['auto', '자동']] : [['R', '반지름'], ['D', '지름']], sel: this.obj.k === 'L' ? (this.mode || 'auto') : (this.obj.dia ? 'D' : 'R'), inp: 'pt' }; }
+    return { t: this.pts.length ? '두 번째 점 (점 근처를 누르면 잡힘)' : '치수 넣을 변 · 원 · 호를 누르거나 잡고 당기기, 또는 첫 점', opts: [['A', '각도'], ['C', '연속'], ['B', '기준선'], ['O', '세로좌표']], inp: 'pt' };
+  }
+  option(k) {
+    if (this.st === 'loc' && this.obj.k === 'L' && ['h', 'v', 'aligned', 'auto'].includes(k)) { this.mode = k === 'auto' ? null : k; return; }
+    if (this.st === 'loc' && this.obj.k === 'C' && (k === 'R' || k === 'D')) { this.obj.dia = k === 'D'; return; }
+    const other = { A: 'DIMANGULAR', C: 'DIMCONTINUE', B: 'DIMBASELINE', O: 'DIMORDINATE' }[k]; if (other) { this.done(); this.app.command(other); }
+  }
+  value() { const st = dimSt(this.doc), f = v => HJ.Dim.fmtDim(v * (st.dimlfac || 1), st.dimdec ?? 2, 8); if (this.obj.k === 'C') return (this.obj.dia ? 'Ø' : 'R') + f(this.obj.dia ? this.obj.r * 2 : this.obj.r); const m = this.lmode(this.cur || this.autoLoc()), a = this.obj.a, b = this.obj.b; return f(m === 'h' ? Math.abs(b.x - a.x) : m === 'v' ? Math.abs(b.y - a.y) : dist(a, b)); }
+  pick(e, p, snapped) {
+    const sn = snapped ? this.app.snap : null, sk = sn && sn.k;
+    if (sk && STRONG.includes(sk)) { this.point(p); return; }                    // 끝점 · 교점 · 중심 근처 = 그 점
+    if (!e && sn && sn.e) e = sn.e;                                              // 변 중간점 · 변 위 = 그 변
+    if (!e && this.app._tapS) e = this.app.hitTest(this.app._tapS, this.app._tapType);
+    if (!e || e.t === 'DIMENSION' || e.t === 'TEXT' || e.t === 'MTEXT') { this.point(p); return; }
+    const pr = HJ.prim3(this.doc, e, p);
+    if (!pr) { if (snapped) this.point(p); else this.app.toast('선 · 원 · 호를 눌러 주세요'); return; }
+    if (pr.k === 'L') this.obj = { k: 'L', a: P(pr.a.x, pr.a.y), b: P(pr.b.x, pr.b.y), e };
+    else this.obj = { k: 'C', c: pr.c, r: pr.r, dia: e.t === 'CIRCLE', e, pk: P(p.x, p.y) };
+    this.center = this.shapeCenter(e);
+    this.st = 'loc'; this.cur = null; this.app.cursor = null; this.app.hover = null; this.app.snap = null; this.app.needOver = true;
+    try { navigator.vibrate && navigator.vibrate(12); } catch (er) { /* 없음 */ }
+    this.app.toast((pr.k === 'L' ? '변을 골랐습니다 · ' : this.obj.dia ? '원을 골랐습니다 · ' : '호를 골랐습니다 · ') + this.value());
+  }
+  point(p) {
+    if (this.st === 'loc') { this.place(p); return; }
+    this.pts.push(P(p.x, p.y));
+    if (this.pts.length === 2) { if (dist(this.pts[0], this.pts[1]) < 1e-9) { this.pts.pop(); return; } this.obj = { k: 'L', a: this.pts[0], b: this.pts[1], e: null }; this.center = this.nearCenter(this.pts); this.st = 'loc'; this.cur = null; }
+  }
+  end() { if (this.st === 'loc') this.place(null); else this.done(); }
+  // 모양의 가운데 (바깥쪽을 정하려고): 고른 객체와 끝이 이어진 객체들의 범위 가운데
+  shapeCenter(e) {
+    const doc = this.doc, seen = new Set([e.id]), list = [e], q = [e], ends = o => HJ.entPieces(doc, o).flatMap(pc => pc.k === 'L' ? [pc.a, pc.b] : pc.full ? [] : [HJ.pieceAt(pc, 0), HJ.pieceAt(pc, 1)]);
+    while (q.length && list.length < 300) {
+      const o = q.shift(), es = ends(o); if (!es.length) continue;
+      for (const x of doc.ents) { if (seen.has(x.id) || !(x.t === 'LINE' || x.t === 'ARC' || x.t === 'LWPOLYLINE') || !this.app.isVisible(x)) continue; const xe = ends(x); if (xe.some(a => es.some(b => dist(a, b) < 1e-6))) { seen.add(x.id); list.push(x); q.push(x); } }
+    }
+    let bb = null; for (const o of list) { const b = HJ.entBBox(doc, o); if (HJ.bboxValid(b)) bb = bb ? HJ.bboxUnion(bb, b) : b; }
+    return bb ? P((bb[0] + bb[2]) / 2, (bb[1] + bb[3]) / 2) : null;
+  }
+  nearCenter(pts) {   // 두 점 치수: 그 점이 끝인 객체들로
+    const doc = this.doc; let bb = null;
+    for (const o of doc.ents) { if (!this.app.isVisible(o) || o.t === 'DIMENSION' || o.t === 'TEXT' || o.t === 'MTEXT') continue; const es = HJ.entPieces(doc, o).flatMap(pc => pc.k === 'L' ? [pc.a, pc.b] : [pc.c]); if (es.some(a => pts.some(b => dist(a, b) < 1e-6))) { const c = this.shapeCenter(o), b = HJ.entBBox(doc, o); if (HJ.bboxValid(b)) bb = bb ? HJ.bboxUnion(bb, b) : b; void c; } }
+    return bb ? P((bb[0] + bb[2]) / 2, (bb[1] + bb[3]) / 2) : null;
+  }
+  defOff() { const st = dimSt(this.doc), sc = st.dimscale || 1; return Math.max((st.dimdli || 3.75), (st.dimtxt || 2.5) * 2.5) * sc; }
+  minGap() { return Math.max(this.defOff() * 0.6, 22 / this.app.view.k); }
+  lmode(p) {
+    if (this.mode) return this.mode;
+    const a = this.obj.a, b = this.obj.b, dx = Math.abs(b.x - a.x), dy = Math.abs(b.y - a.y), L = Math.hypot(dx, dy);
+    if (this.obj.e) { if (dy < 1e-9 * L) return 'h'; if (dx < 1e-9 * L) return 'v'; }
+    if (!p) return this.obj.e ? 'aligned' : (dx >= dy ? 'h' : 'v');
+    const inX = p.x > Math.min(a.x, b.x) && p.x < Math.max(a.x, b.x), inY = p.y > Math.min(a.y, b.y) && p.y < Math.max(a.y, b.y);
+    if (this.obj.e) return inX && inY ? 'aligned' : inX ? 'h' : inY ? 'v' : 'aligned';
+    return inX && !inY ? 'h' : inY && !inX ? 'v' : (dx >= dy ? 'h' : 'v');
+  }
+  // 바깥쪽 단위 방향 (치수선이 놓일 쪽)
+  outDir(m) {
+    const a = this.obj.a, b = this.obj.b, mid = lerp(a, b, 0.5), c = this.center;
+    let n = m === 'h' ? P(0, 1) : m === 'v' ? P(1, 0) : perp(unit(sub(b, a)));
+    const cs = c ? dot(sub(mid, c), n) : 0;
+    if (cs < -1e-6) n = mul(n, -1);
+    else if (Math.abs(cs) <= 1e-6 && m !== 'h' && m !== 'v' && n.y < 0) n = mul(n, -1);   // 혼자 있는 선: 위쪽
+    return n;
+  }
+  autoLoc() {
+    if (this.obj.k === 'C') { const o = this.obj, u = o.e && o.e.t === 'ARC' ? polar(P(0, 0), 1, (o.e.a1 + normD(o.e.a2 - o.e.a1) / 2) * D2R) : unit(P(1, 1)); return add(o.c, mul(u, o.r + this.defOff())); }
+    const m = this.lmode(null), n = this.outDir(m), a = this.obj.a, b = this.obj.b, mid = lerp(a, b, 0.5);
+    if (m === 'h') { const y = n.y > 0 ? Math.max(a.y, b.y) : Math.min(a.y, b.y); return P(mid.x, y + n.y * this.defOff()); }
+    if (m === 'v') { const x = n.x > 0 ? Math.max(a.x, b.x) : Math.min(a.x, b.x); return P(x + n.x * this.defOff(), mid.y); }
+    return add(mid, mul(n, this.defOff()));
+  }
+  // 치수선이 재는 선 · 외형선에 얹히면 바깥쪽으로 기본 간격만큼 띄움
+  clear(p, m) {
+    const a = this.obj.a, b = this.obj.b, gap = this.minGap(), off = this.defOff();
+    if (m === 'h' || m === 'v') {
+      const i = m === 'h' ? 'y' : 'x', lo = Math.min(a[i], b[i]), hi = Math.max(a[i], b[i]);
+      if (p[i] > hi + gap || p[i] < lo - gap) return p;
+      if (p[i] > lo + gap && p[i] < hi - gap && hi - lo > 3 * gap) return p;   // 두 점 사이 안쪽은 그대로 (일부러 안쪽에 둔 것)
+      const n = this.outDir(m), out = hi - lo > gap ? p[i] > (lo + hi) / 2 : n[i] > 0;
+      const v = out ? hi + off : lo - off;
+      return m === 'h' ? P(p.x, v) : P(v, p.y);
+    }
+    const n = perp(unit(sub(b, a))), d = dot(sub(p, a), n);
+    if (Math.abs(d) >= gap) return p;
+    const c = this.center, cs = c ? dot(sub(lerp(a, b, 0.5), c), n) : 0;
+    const sg = Math.abs(cs) > 1e-6 ? Math.sign(cs) : (Math.sign(d) || 1);   // 바깥쪽이 분명하면 바깥, 아니면 누른 쪽
+    return add(p, mul(n, sg * off - d));
+  }
+  build(p) {
+    const doc = this.doc, o = this.obj; if (!o) return null;
+    if (o.k === 'C') { const loc = p || this.autoLoc(), u = unit(sub(loc, o.c)), ln = Math.max(dist(loc, o.c), o.r + this.minGap()); return HJ.Dim.radial(doc, o.e && o.e.t === 'CIRCLE' ? o.e : { c: o.c, r: o.r }, o.pk || add(o.c, mul(u, o.r)), add(o.c, mul(u, ln)), o.dia); }
+    const m = this.lmode(p), loc = p ? this.clear(p, m) : this.autoLoc();
+    return HJ.Dim.linear(doc, o.a, o.b, loc, m);
+  }
+  place(p) {
+    const e = this.build(p ? P(p.x, p.y) : null); if (!e) return;
+    this.tx('치수', d => d.add(e)); this.app.toast('치수 ' + this.value()); this.reset();
+  }
+  preview() {
+    if (this.st === 'loc') { const tmp = this.build(this.cur); return tmp ? preview(this.doc, tmp) : []; }
+    return this.pts.length === 1 && this.cur ? [ent('LINE', { a: this.pts[0], b: this.cur })] : [];
+  }
+  get idlePreview() { return this.st === 'loc'; }
+  get noSnap() { return this.st === 'loc'; }   // 치수선 자리는 누른 그대로 (외형선에 스냅해 얹히지 않게)
+  highlight() { const o = this.obj; if (!o) return []; if (o.k === 'L') return [ent('LINE', { a: o.a, b: o.b })]; return o.e ? [o.e] : []; }   // 고른 변만 굵게
+}
+HJ.SmartDimTool = SmartDimTool;
+{ const row = HJ.COMMANDS.find(c => c[0] === 'DIM'); C('DIM', 'dim', row ? row[2] : '치수 (자동)', row ? row[3] : 'dim', row ? row[4] : ['D', 'DLI', 'DIMLINEAR'], a => new SmartDimTool(a, null)); }
+{ const row = HJ.COMMANDS.find(c => c[0] === 'DIMALIGNED'); if (row) C('DIMALIGNED', row[1], row[2], row[3], row[4], a => new SmartDimTool(a, 'aligned')); }
 
 // ================================================================== 고르고 실행하는 작은 도구 (편의 기능)
 class SelRun extends SelTool { constructor(app, fn, allowEmpty) { super(app); this.fn = fn; this.allowEmpty = allowEmpty; } prompt() { return { t: this.allowEmpty ? '고르기 (Enter = 도면 전체)' : '' }; } end() { if (this.allowEmpty) { this.fn(this.app, []); this.done(); } } selected(ents) { this.fn(this.app, ents); this.app.clearSel(); this.done(); } }
