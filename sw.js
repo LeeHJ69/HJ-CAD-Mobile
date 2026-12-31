@@ -5,8 +5,9 @@
      - 2.00 에서는 GitHub Pages 가 10분 동안 캐시를 허락해, 새 판 캐시에 예전(1.00) 파일이 담겨 Ver 1.00 이 계속 보이던 문제
      · index.html · sw.js 는 서버에 먼저 물어봄 (인터넷이 없을 때만 저장본) → 다음 판부터는 껐다 켜기 한 번이면 바뀜
    Ver 2.02 (2026-12-31 11:11) 메인 화면 판 표시 (index.html · hj-app.js)
+   Ver 2.03 (2026-12-31 11:22) 위쪽 막대 새로 만들기 · 저장 · 종료 단추 (index.html · hj-app.js)
    새 판을 올리면 VERSION 을 바꿔 주세요 → 다음 실행 때 새 파일로 바뀜 */
-const VERSION = 'hjcad-m-2.02';
+const VERSION = 'hjcad-m-2.03';
 const CORE = ['./', './index.html', './manifest.webmanifest', './js/hj-skel.js', './js/hj-core.js', './js/hj-dxf.js', './js/hj-render.js', './js/hj-dim.js', './js/hj-tools.js', './js/hj-pdfin.js', './js/hj-3d.js', './js/hj-auto3d.js', './js/hj-mech-tables.js', './js/hj-mech.js', './js/hj-pcons.js', './js/hj-lisp.js', './js/hj-app.js',
   './templates/A3L.dxf', './templates/A4L.dxf', './icons/icon-192.png', './icons/apple-touch-icon.png'];
 const LAZY = ['./vendor/libredwg/dist/libredwg-web.js', './vendor/libredwg/wasm/libredwg-web.js', './vendor/libredwg/wasm/libredwg-web.wasm', './vendor/pdfjs/pdf.min.js', './vendor/pdfjs/pdf.worker.min.js'];

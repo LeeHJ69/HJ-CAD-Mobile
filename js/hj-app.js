@@ -7,14 +7,18 @@
        파라메트릭 구속 (GC* · DC* · AUTOCONSTRAIN · PARAMETERS) · LISP (LISP 창 · APPLOAD · c: 명령) 연결 - 도구 막대 [기계] [구속] [LISP]
      · 명령 칸 추천 목록에 도구 막대 명령 · LISP 명령도
    Ver 2.01 (2026-12-31 11:02) 새 판으로 안 바뀌고 Ver 1.00 이 계속 보이던 문제 - 켤 때마다 새 판 확인 (updateViaCache none · update),
-     새 판으로 바뀌면 화면을 한 번 자동으로 다시 읽음 (sw.js 2.01 과 함께) */
+     새 판으로 바뀌면 화면을 한 번 자동으로 다시 읽음 (sw.js 2.01 과 함께)
+   Ver 2.02 (2026-12-31 11:11) 메인 화면에 판 · 작성일 표시 - 그림 화면 오른쪽 아래와 시작 화면 제목 아래 'Ver 2.02 · 2026-12-31',
+     메뉴(☰) 창 제목에도 판 번호 · 작성일
+   Ver 2.03 (2026-12-31 11:22) 위쪽 막대에 새로 만들기 · 저장(DXF) · 종료(도면 닫기) 단추를 늘 보이게 (메뉴 옆),
+     좁은 화면은 도면 탭을 둘째 줄로, 탭 줄의 + 단추는 새로 만들기 단추로 옮김, 막대 높이가 바뀌면 그림 화면 크기를 다시 맞춤 */
 (function () {
 'use strict';
 const HJ = window.HJ; const { P, add, sub, mul, dot, cross, len, dist, unit, perp, lerp, ang, polar, normA, normD } = HJ.V;
 const D2R = HJ.D2R, R2D = HJ.R2D, M = HJ.M, TAU = Math.PI * 2;
 const $ = id => document.getElementById(id);
 const esc = HJ.esc;
-HJ.VERSION = '2.01'; HJ.UPDATED = '2026-12-31';
+HJ.VERSION = '2.03'; HJ.UPDATED = '2026-12-31';
 Object.defineProperty(HJ, 'isArtifact', { get: () => !!(window.claude && window.claude.use) });   // claude.ai 미리보기 화면 안인가
 
 // ================================================================== 아이콘 (직접 그림, 24 × 24)
@@ -46,7 +50,7 @@ const IC = {
   print: 'M6 9V3h12v6M6 17H4v-8h16v8h-2M7 14h10v7H7z', pdf: 'M6 3h8l4 4v14H6zM9 13h2a1.5 1.5 0 0 0 0-3H9v6M14 10v6', img: 'M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4', gear: 'M12 9a3 3 0 1 0 0 6a3 3 0 1 0 0-6M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2',
   info: 'M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18M12 11v6M12 7h.01', layers: 'M12 4l9 5-9 5-9-5zM3 14l9 5 9-5', keypad: 'M5 5h3v3H5zM10.5 5h3v3h-3zM16 5h3v3h-3zM5 10.5h3v3H5zM10.5 10.5h3v3h-3zM16 10.5h3v3h-3zM5 16h14v3H5z',
   eye: 'M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 9a3 3 0 1 0 0 6a3 3 0 1 0 0-6', eyeoff: 'M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM4 4l16 16', lock: 'M6 11h12v9H6zM8 11V8a4 4 0 0 1 8 0v3', unlock: 'M6 11h12v9H6zM8 11V8a4 4 0 0 1 7.5-2',
-  plus: 'M12 5v14M5 12h14', trash: 'M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13', recent: 'M12 4a8 8 0 1 0 8 8M12 8v4l3 2M20 4v4h-4', share: 'M12 3v12M8 7l4-4 4 4M5 13v7h14v-7',
+  plus: 'M12 5v14M5 12h14', newdoc: 'M6 3h8l4 4v14H6zM14 3v4h4M12 10.5v7M8.5 14h7', exitdoc: 'M13 4H5v16h8M16 8l4 4-4 4M20 12H10', trash: 'M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13', recent: 'M12 4a8 8 0 1 0 8 8M12 8v4l3 2M20 4v4h-4', share: 'M12 3v12M8 7l4-4 4 4M5 13v7h14v-7',
 };
 const icon = (n, cls) => `<svg class="i ${cls || ''}" viewBox="0 0 24 24" aria-hidden="true"><path d="${IC[n] || IC.point}"/></svg>`;
 HJ.icon = icon;
@@ -109,6 +113,8 @@ class App {
     this.needBase = true; this.needOver = true;
     this.lastTap = null; this.saveTimer = null;
     this.buildUI(); this.bindEvents(); this.resize(); this.updateLayerChip();
+    $('ver').textContent = `Ver ${HJ.VERSION} · ${HJ.UPDATED}`;   // Ver 2.02: 메인 화면 판 · 작성일 표시
+    { const h1 = $('hint').querySelector('h1'); if (h1) h1.innerHTML = `HJ-CAD Mobile<small>Ver ${HJ.VERSION} · ${HJ.UPDATED}</small>`; }
     if (HJ.isArtifact) { const h = $('hint'); h.querySelector('p').textContent = '왼쪽 위 메뉴에서 DXF · PDF 를 열거나 새 도면을 만드세요. (DWG 열기 · 표준 양식 · 인쇄는 홈 화면 앱에서)'; }
     HJ._app = this;
     requestAnimationFrame(() => this.frame());
@@ -118,7 +124,7 @@ class App {
 
   // ---------------------------------------------------------------- 화면 틀
   buildUI() {
-    $('menuBtn').innerHTML = icon('menu'); $('undoBtn').innerHTML = icon('undo'); $('redoBtn').innerHTML = icon('redo'); $('panelBtn').innerHTML = icon('panel');
+    $('menuBtn').innerHTML = icon('menu'); $('newBtn').innerHTML = icon('newdoc'); $('saveBtn').innerHTML = icon('save'); $('closeBtn').innerHTML = icon('exitdoc'); $('saveBtn').disabled = $('closeBtn').disabled = true;   // 도면을 열면 renderTabs 에서 켬 $('undoBtn').innerHTML = icon('undo'); $('redoBtn').innerHTML = icon('redo'); $('panelBtn').innerHTML = icon('panel');
     $('pOk').innerHTML = icon('ok'); $('pEsc').innerHTML = icon('esc'); $('shClose').innerHTML = icon('close');
     $('cats').innerHTML = CATS.map(([k, n]) => `<button data-c="${k}">${n}</button>`).join('');
     // 키패드
@@ -144,6 +150,8 @@ class App {
     addEventListener('resize', () => this.resize());
     if (window.visualViewport) visualViewport.addEventListener('resize', () => this.resize());
     $('menuBtn').onclick = () => this.fileMenu();
+    $('newBtn').onclick = () => this.newMenu(); $('saveBtn').onclick = () => { if (this.doc) this.saveDxf(); }; $('closeBtn').onclick = () => { if (this.doc) this.closeDoc(this.doc); };   // Ver 2.03
+    if (window.ResizeObserver) new ResizeObserver(() => this.resize()).observe($('stage'));   // 위쪽 막대가 두 줄이 되면 그림 화면 크기 다시 맞춤
     $('undoBtn').onclick = () => this.undo(); $('redoBtn').onclick = () => this.redo();
     $('layerChip').onclick = () => this.openSide('layer'); $('panelBtn').onclick = () => { if ($('side').classList.contains('open')) this.closeSide(); else this.openSide(this.sel.size ? 'prop' : 'layer'); };
     $('sideClose').onclick = () => this.closeSide();
@@ -751,7 +759,8 @@ class App {
   }
   switchDoc(doc) { if (this.tool) this.escape(true); this.doc = doc; HJ._doc = doc; this.sel.clear(); if (!doc.view) this.fit(doc); this.renderTabs(); this.renderLayers(); this.renderProps(); this.refreshPrompt(); this.updateTitle(); this.needBase = this.needOver = true; this.saveOpenList(); }
   renderTabs() {
-    $('tabs').innerHTML = this.docs.map((d, i) => `<div class="tab ${d === this.doc ? 'cur' : ''} ${d.dirty ? 'dirty' : ''}" data-i="${i}"><span>${esc(d.name)}</span><b data-x="${i}" aria-label="닫기">×</b></div>`).join('') + `<button class="ib" id="newTab" aria-label="새 도면">${icon('plus')}</button>`;
+    $('tabs').innerHTML = this.docs.map((d, i) => `<div class="tab ${d === this.doc ? 'cur' : ''} ${d.dirty ? 'dirty' : ''}" data-i="${i}"><span>${esc(d.name)}</span><b data-x="${i}" aria-label="닫기">×</b></div>`).join('');
+    $('saveBtn').disabled = $('closeBtn').disabled = !this.doc;   // Ver 2.03
     $('tabs').onclick = e => {
       const x = e.target.closest('[data-x]'); if (x) { this.closeDoc(this.docs[+x.dataset.x]); return; }
       const t = e.target.closest('.tab'); if (t) { this.switchDoc(this.docs[+t.dataset.i]); return; }
@@ -896,7 +905,7 @@ class App {
       ['save', 'save', 'DXF 로 저장', 'R2018 형식 · CAD 프로그램에서 바로 열림'], ['saveas', 'save', '다른 이름으로 저장', ''], ['print', 'print', '인쇄 · PDF', '도면 양식 크기 그대로 (1:1)'], ['png', 'img', '그림(PNG)으로 저장', '지금 화면'],
       ['close', 'close', '도면 닫기', ''], ['set', 'gear', '설정', '배경 · 스냅 · 문자 높이 · 치수 축척'], ['about', 'info', '도움말 · 프로그램 정보', '조작 방법 · 명령어 · 라이선스'],
     ];
-    this.sheet('HJ-CAD Mobile', `<div class="mgrid">${items.map(([k, ic, n, s]) => `<button class="mi" data-m="${k}" ${(!this.doc && ['save', 'saveas', 'print', 'png', 'close'].includes(k)) ? 'disabled style="opacity:.4"' : ''}>${icon(ic)}<span class="grow">${n}<small>${s}</small></span></button>`).join('')}</div>`);
+    this.sheet(`HJ-CAD Mobile  Ver ${HJ.VERSION} (${HJ.UPDATED})`, `<div class="mgrid">${items.map(([k, ic, n, s]) => `<button class="mi" data-m="${k}" ${(!this.doc && ['save', 'saveas', 'print', 'png', 'close'].includes(k)) ? 'disabled style="opacity:.4"' : ''}>${icon(ic)}<span class="grow">${n}<small>${s}</small></span></button>`).join('')}</div>`);
     $('shBody').onclick = e => {
       const b = e.target.closest('[data-m]'); if (!b || b.disabled) return; const k = b.dataset.m; this.closeSheet();
       ({ new: () => this.newDoc(), A3: () => this.newFromTemplate('A3'), A4: () => this.newFromTemplate('A4'), open: () => this.pickFiles(null, '.dwg,.dxf,.pdf'), pdf: () => this.pickFiles(f => f[0] && HJ.PdfIn.start(this, f[0]), '.pdf,application/pdf'), recent: () => this.recentMenu(), save: () => this.saveDxf(), saveas: () => this.saveDxf(true), print: () => this.print(), png: () => this.savePng(), close: () => this.closeDoc(this.doc), set: () => this.settingsSheet(), about: () => this.about() })[k]();
