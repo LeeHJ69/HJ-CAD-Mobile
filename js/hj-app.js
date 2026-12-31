@@ -11,19 +11,23 @@
    Ver 2.02 (2026-12-31 11:11) 메인 화면에 판 · 작성일 표시 - 그림 화면 오른쪽 아래와 시작 화면 제목 아래 'Ver 2.02 · 2026-12-31',
      메뉴(☰) 창 제목에도 판 번호 · 작성일
    Ver 2.03 (2026-12-31 11:22) 위쪽 막대에 새로 만들기 · 저장(DXF) · 종료(도면 닫기) 단추를 늘 보이게 (메뉴 옆),
-     좁은 화면은 도면 탭을 둘째 줄로, 탭 줄의 + 단추는 새로 만들기 단추로 옮김, 막대 높이가 바뀌면 그림 화면 크기를 다시 맞춤 */
+     좁은 화면은 도면 탭을 둘째 줄로, 탭 줄의 + 단추는 새로 만들기 단추로 옮김, 막대 높이가 바뀌면 그림 화면 크기를 다시 맞춤
+   Ver 2.04 (2026-12-31 12:42) 가로모드 - 가로 화면이면 도구 막대를 오른쪽 세로 열로, 휴대폰 가로는 위쪽 막대를 왼쪽 세로 단추 줄 ·
+     명령 줄을 그림 화면 위로 (도면 높이 최대, iPhone 844×390 기준 그림 화면 높이 187 → 344), 키패드 · 패널은 오른쪽에서 나옴,
+     도구 막대 접기 단추 (접으면 그림 화면 [도구] 단추로 폄), 설정에 '가로 화면 배치' · '도구 막대 접기',
+     2.03 에서 실행취소 · 다시실행 · 패널 단추 그림이 빠지던 문제 고침 */
 (function () {
 'use strict';
 const HJ = window.HJ; const { P, add, sub, mul, dot, cross, len, dist, unit, perp, lerp, ang, polar, normA, normD } = HJ.V;
 const D2R = HJ.D2R, R2D = HJ.R2D, M = HJ.M, TAU = Math.PI * 2;
 const $ = id => document.getElementById(id);
 const esc = HJ.esc;
-HJ.VERSION = '2.03'; HJ.UPDATED = '2026-12-31';
+HJ.VERSION = '2.04'; HJ.UPDATED = '2026-12-31';
 Object.defineProperty(HJ, 'isArtifact', { get: () => !!(window.claude && window.claude.use) });   // claude.ai 미리보기 화면 안인가
 
 // ================================================================== 아이콘 (직접 그림, 24 × 24)
 const IC = {
-  menu: 'M4 7h16M4 12h16M4 17h16', undo: 'M9 7L4 12l5 5M4 12h10a6 6 0 0 1 0 12', redo: 'M15 7l5 5-5 5M20 12H10a6 6 0 0 0 0 12', panel: 'M4 5h16v14H4zM14 5v14',
+  menu: 'M4 7h16M4 12h16M4 17h16', chev: 'M6 9l6 6 6-6', undo: 'M9 7L4 12l5 5M4 12h10a6 6 0 0 1 0 12', redo: 'M15 7l5 5-5 5M20 12H10a6 6 0 0 0 0 12', panel: 'M4 5h16v14H4zM14 5v14',
   ok: 'M5 12l5 5 9-10', esc: 'M6 6l12 12M18 6L6 18', close: 'M6 6l12 12M18 6L6 18',
   line: 'M5 19L19 5M5 19h.01M19 5h.01', pline: 'M3 18l6-10 6 6 6-9', rect: 'M4 6h16v12H4z', circle: 'M12 4a8 8 0 1 0 0 16a8 8 0 1 0 0-16M12 12h.01',
   arc: 'M4 18a9 9 0 0 1 16 0M4 18h.01M20 18h.01', polygon: 'M12 3l8 5v8l-8 5-8-5V8z', ellipse: 'M3 12a9 5 0 1 0 18 0a9 5 0 1 0-18 0', point: 'M12 8v8M8 12h8',
@@ -74,7 +78,7 @@ const SNAPS = [['END', '끝점'], ['MID', '중간점'], ['CEN', '중심'], ['QUA
 const SNAPNAME = Object.fromEntries(SNAPS);
 
 // ================================================================== 설정
-const DEF_SET = { dark: true, lw: false, snap: true, ortho: false, polar: false, grid: false, gridStep: 10, snaps: ['END', 'MID', 'CEN', 'QUA', 'INT', 'INS', 'NOD'], textH: 2.5, loupe: true, autoLayer: true, author: '', cat: 'draw', polyN: 6, offsetD: 5, filletR: 1, chamD: 1, sysKb: false };
+const DEF_SET = { dark: true, lw: false, snap: true, ortho: false, polar: false, grid: false, gridStep: 10, snaps: ['END', 'MID', 'CEN', 'QUA', 'INT', 'INS', 'NOD'], textH: 2.5, loupe: true, autoLayer: true, author: '', cat: 'draw', polyN: 6, offsetD: 5, filletR: 1, chamD: 1, sysKb: false, fold: false, land: true };
 function loadSet() { try { return Object.assign({}, DEF_SET, JSON.parse(localStorage.getItem('hjcad.set') || '{}')); } catch (e) { return Object.assign({}, DEF_SET); } }
 
 // ================================================================== 저장소 (IndexedDB - 자동 저장)
@@ -124,14 +128,24 @@ class App {
 
   // ---------------------------------------------------------------- 화면 틀
   buildUI() {
-    $('menuBtn').innerHTML = icon('menu'); $('newBtn').innerHTML = icon('newdoc'); $('saveBtn').innerHTML = icon('save'); $('closeBtn').innerHTML = icon('exitdoc'); $('saveBtn').disabled = $('closeBtn').disabled = true;   // 도면을 열면 renderTabs 에서 켬 $('undoBtn').innerHTML = icon('undo'); $('redoBtn').innerHTML = icon('redo'); $('panelBtn').innerHTML = icon('panel');
+    $('menuBtn').innerHTML = icon('menu'); $('newBtn').innerHTML = icon('newdoc'); $('saveBtn').innerHTML = icon('save'); $('closeBtn').innerHTML = icon('exitdoc'); $('undoBtn').innerHTML = icon('undo'); $('redoBtn').innerHTML = icon('redo'); $('panelBtn').innerHTML = icon('panel');
+    $('saveBtn').disabled = $('closeBtn').disabled = true;   // 도면을 열면 renderTabs 에서 켬
+    $('foldBtn').innerHTML = icon('chev'); $('unfoldBtn').innerHTML = icon('chev') + '<span>도구</span>';
     $('pOk').innerHTML = icon('ok'); $('pEsc').innerHTML = icon('esc'); $('shClose').innerHTML = icon('close');
     $('cats').innerHTML = CATS.map(([k, n]) => `<button data-c="${k}">${n}</button>`).join('');
     // 키패드
     const keys = [['7'], ['8'], ['9'], ['@', 'k2'], ['⌫', 'k2'], ['4'], ['5'], ['6'], [',', 'k2'], ['<', 'k2'], ['1'], ['2'], ['3'], ['-', 'k2'], ['가', 'k2'], ['0'], ['.'], ['C', 'k2'], ['닫기', 'k2'], ['확인', 'ent']];
     $('keypad').insertAdjacentHTML('beforeend', keys.map(([k, c]) => `<button class="${c || ''}" data-k="${k}">${k}</button>`).join(''));
-    this.renderChips(); this.renderCats();
+    this.renderChips(); this.renderCats(); this.applyLayout();
   }
+  // Ver 2.04: 도구 막대 접기 · 가로 화면 배치 (CSS 가 화면 방향에 맞춰 배치, 그림 화면 크기는 ResizeObserver 가 다시 맞춤)
+  applyLayout() {
+    const s = this.settings;
+    $('app').classList.toggle('fold', !!s.fold);
+    document.documentElement.classList.toggle('noland', s.land === false);
+    $('foldBtn').setAttribute('aria-expanded', String(!s.fold));
+  }
+  setFold(on) { this.settings.fold = !!on; this.saveSettings(); this.applyLayout(); this.toast(on ? '도구 막대를 접었습니다 · 그림 화면의 [도구] 단추로 다시 폄' : '도구 막대를 폈습니다'); }
   renderChips() {
     const s = this.settings;
     $('chips').innerHTML = [['snap', '스냅', s.snap], ['ortho', '직교', s.ortho], ['polar', '극좌표', s.polar], ['kp', icon('keypad'), false]].map(([k, n, on]) => `<button class="chip ${on ? 'on' : ''}" data-chip="${k}" aria-pressed="${on}">${n}</button>`).join('');
@@ -157,6 +171,7 @@ class App {
     $('sideClose').onclick = () => this.closeSide();
     $('sideTabs').onclick = e => { const b = e.target.closest('button[data-p]'); if (b) this.openSide(b.dataset.p); };
     $('cats').onclick = e => { const b = e.target.closest('button'); if (!b) return; this.settings.cat = b.dataset.c; this.saveSettings(); this.renderCats(); };
+    $('foldBtn').onclick = () => this.setFold(true); $('unfoldBtn').onclick = () => this.setFold(false);
     $('tbtns').onclick = e => { const b = e.target.closest('button[data-cmd]'); if (b) this.command(b.dataset.cmd); };
     $('chips').onclick = e => { const b = e.target.closest('button'); if (!b) return; const k = b.dataset.chip; if (k === 'kp') { this.showKeypad(); return; } this.settings[k] = !this.settings[k]; this.saveSettings(); this.renderChips(); this.needOver = true; };
     $('chips').addEventListener('contextmenu', e => { e.preventDefault(); this.snapSettings(); });
@@ -327,7 +342,7 @@ class App {
   pos(e) { const r = $('stage').getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; }
   pDown(e) {
     if (!this.doc) return;
-    if (e.target.closest('#chips,#side')) return;
+    if (e.target.closest('#chips,#side,#unfoldBtn')) return;
     $('stage').setPointerCapture && $('stage').setPointerCapture(e.pointerId);
     const s = this.pos(e); this.pointers.set(e.pointerId, Object.assign({ type: e.pointerType }, s));
     if (e.pointerType === 'touch' && this.pointers.size >= 2) { this.startGesture(); return; }
@@ -950,12 +965,14 @@ class App {
       <label class="mi"><input type="checkbox" id="s_dark" ${s.dark ? 'checked' : ''}> 검은 배경 (끄면 흰 배경)</label>
       <label class="mi"><input type="checkbox" id="s_lw" ${s.lw ? 'checked' : ''}> 선 굵기 표시</label>
       <label class="mi"><input type="checkbox" id="s_loupe" ${s.loupe ? 'checked' : ''}> 손가락으로 찍을 때 확대경 보이기</label>
+      <label class="mi"><input type="checkbox" id="s_land" ${s.land !== false ? 'checked' : ''}> 가로 화면 배치 (도구를 옆으로 모아 도면을 넓게 · 끄면 예전처럼 아래쪽)</label>
+      <label class="mi"><input type="checkbox" id="s_fold" ${s.fold ? 'checked' : ''}> 도구 막대 접기 (그림 화면의 [도구] 단추로 폄)</label>
       <div class="sec">그리기</div>
       <label class="mi"><input type="checkbox" id="s_auto" ${s.autoLayer ? 'checked' : ''}> 객체별 자동 레이어 (치수 → 치수, 문자 → 문자, 해치 → 해칭, 중심 표시 → 중심선)</label>
       <div class="row2"><div class="fld"><label for="s_th">문자 높이</label><input id="s_th" inputmode="decimal" value="${s.textH}"></div><div class="fld"><label for="s_au">표제란 작성자 (새 양식에 넣음)</label><input id="s_au" value="${esc(s.author)}"></div></div>
       ${d ? `<div class="sec">지금 도면 (${esc(d.name)})</div><div class="row2"><div class="fld"><label for="s_ds">치수 전체 축척 (DIMSCALE)</label><input id="s_ds" inputmode="decimal" value="${d.header.dimscale || 1}"></div><div class="fld"><label for="s_lt">선종류 축척 (LTSCALE)</label><input id="s_lt" inputmode="decimal" value="${d.header.ltscale || 1}"></div></div>` : ''}
       <button class="btn" id="s_snap">${icon('grid')} 객체 스냅 종류…</button>`, [['닫기', ''], ['저장', 'pri', () => {
-      s.dark = $('s_dark').checked; s.lw = $('s_lw').checked; s.loupe = $('s_loupe').checked; s.autoLayer = $('s_auto').checked; s.textH = parseFloat($('s_th').value) || 2.5; s.author = $('s_au').value.trim();
+      s.dark = $('s_dark').checked; s.lw = $('s_lw').checked; s.loupe = $('s_loupe').checked; s.land = $('s_land').checked; s.fold = $('s_fold').checked; this.applyLayout(); s.autoLayer = $('s_auto').checked; s.textH = parseFloat($('s_th').value) || 2.5; s.author = $('s_au').value.trim();
       if (d) { const ds = parseFloat($('s_ds').value), lt = parseFloat($('s_lt').value); if (ds > 0 && ds !== d.header.dimscale) { d.header.dimscale = ds; d.begin('치수 축척'); for (const e of d.ents) if (e.t === 'DIMENSION' && e.gen) { d.modify(e); HJ.Dim.regen(d, e); } d.commit(); } if (lt > 0) d.header.ltscale = lt; d.changed(); }
       this.saveSettings(); this.redraw(true);
     }]]);
@@ -967,7 +984,7 @@ class App {
     this.sheet('도움말 · 프로그램 정보', `
       <p><b>HJ-CAD Mobile Ver ${HJ.VERSION}</b> (${HJ.UPDATED}) · 작성자 Lee Ho Jeong<br><span class="note">데스크톱판 HJ-CAD Ver 3.03 기준 iPhone · iPad 판. 업무용으로 직접 개발한 프로그램이며 상용(유료) 소프트웨어를 포함하지 않습니다.</span></p>
       <div class="sec">조작</div>
-      <p class="note">· 한 손가락: 누르고 끌면 확대경으로 정확한 점을 맞추고, 떼면 찍힙니다. 아무 명령도 없을 때 끌면 창 선택 (왼쪽→오른쪽 = 완전히 들어간 것, 오른쪽→왼쪽 = 걸친 것)<br>· 두 손가락: 화면 이동 · 확대 · 축소<br>· <b>두 손가락으로 톡</b> = 마우스 오른쪽 클릭: 명령 중이면 Enter(완료), 명령이 없으면 메뉴 (반복 · 고른 것 편집 · 치수 Ø 붙이기 · 전체 보기 · 실행취소 · 옵션). 아무것도 안 골랐으면 손가락 사이의 객체를 골라 메뉴를 엽니다 (iPad 마우스 · 트랙패드의 오른쪽 클릭도 같음)<br>· 두 번 누르기: 치수 → 치수 편집(공차 · 값 · 형상), 문자 → 고치기, 표제란 → 칸 고치기<br>· 길게 누르기: 그 객체의 속성<br>· 선택한 객체의 파란 손잡이를 끌면 끝점 · 꼭짓점 · 치수 위치를 바로 옮김<br>· 길이 · 좌표: 아래 입력 칸 (x,y · @dx,dy · @길이&lt;각도 · 그냥 숫자 = 커서 방향 길이)<br>· 스냅 단추를 길게 누르면 스냅 종류를 고릅니다<br>· iPad 키보드: 명령어를 바로 치고 Enter (L, C, TR …), Esc 취소, ⌘Z 실행취소, ⌘S 저장</p>
+      <p class="note">· 한 손가락: 누르고 끌면 확대경으로 정확한 점을 맞추고, 떼면 찍힙니다. 아무 명령도 없을 때 끌면 창 선택 (왼쪽→오른쪽 = 완전히 들어간 것, 오른쪽→왼쪽 = 걸친 것)<br>· 두 손가락: 화면 이동 · 확대 · 축소<br>· <b>두 손가락으로 톡</b> = 마우스 오른쪽 클릭: 명령 중이면 Enter(완료), 명령이 없으면 메뉴 (반복 · 고른 것 편집 · 치수 Ø 붙이기 · 전체 보기 · 실행취소 · 옵션). 아무것도 안 골랐으면 손가락 사이의 객체를 골라 메뉴를 엽니다 (iPad 마우스 · 트랙패드의 오른쪽 클릭도 같음)<br>· 두 번 누르기: 치수 → 치수 편집(공차 · 값 · 형상), 문자 → 고치기, 표제란 → 칸 고치기<br>· 길게 누르기: 그 객체의 속성<br>· 선택한 객체의 파란 손잡이를 끌면 끝점 · 꼭짓점 · 치수 위치를 바로 옮김<br>· 길이 · 좌표: 명령 줄 입력 칸 (x,y · @dx,dy · @길이&lt;각도 · 그냥 숫자 = 커서 방향 길이)<br>· 가로 화면: 도구 막대가 오른쪽 세로 열로 (휴대폰은 위쪽 단추가 왼쪽 세로 줄, 명령 줄은 그림 화면 위). 도구 막대의 접기 단추(⌄ · ›)로 접으면 그림 화면이 더 넓어지고, 그림 화면의 [도구] 단추로 다시 폄. 설정에서 '가로 화면 배치'를 끄면 예전 배치<br>· 스냅 단추를 길게 누르면 스냅 종류를 고릅니다<br>· iPad 키보드: 명령어를 바로 치고 Enter (L, C, TR …), Esc 취소, ⌘Z 실행취소, ⌘S 저장</p>
       <div class="sec">2차판 (Ver 2.00) 새 기능</div>
       <p class="note">· <b>[3D] 투상도 → 3D</b> (A3D): 도면 전체 또는 고른 범위의 투상도를 읽어 회전체 · 3면도 복원(제3각법 · 제1각법) · 돌출을 스스로 골라 3D 로 → STEP · STL 저장. 숨은선으로 구멍 깊이(관통 · 막힘 · 카운터보어)를 읽음<br>· <b>[기계]</b> 구멍 마법사(탭 · 관통 · 카운터보어 · 접시 · 드릴, 지시선) · 볼트 · 너트 · 와셔(육각 · 소켓 · 접시 · 둥근머리 · 작은 나사, 체결 길이 추천) · 멈춤링(C형 축용 · 구멍용 · E형) · 평행키 · 평행 핀 · 와셔 · 키홈 · 깊은 홈 볼 베어링 · 평기어(인벌류트) - 데스크톱판과 같은 규격 표<br>· <b>[구속]</b> 수평 · 수직 · 평행 · 직교 · 일치 · 동심 · 같음 · 고정 · 접선 · 동일선상 · 대칭, 치수 구속(이름 · 식 d2 = d1*2), 자동 구속, 매개변수 관리자 - 보라색 표시를 누르면 값 고치기 · 지우기. DXF 에 데스크톱판과 같은 형식으로 저장<br>· <b>[LISP]</b> LISP 창 · 파일 불러오기(.lsp) - (defun c:이름 ...) 은 명령으로 쓰고 이 기기에 저장됨. getpoint · ssget · entget · entmod · command(LINE · PLINE · CIRCLE · ARC · TEXT · MOVE · COPY …) 등</p>
       <div class="sec">명령어</div>
