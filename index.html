@@ -199,6 +199,14 @@ svg.i{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.6;stro
 .mi:active{background:var(--pan2)}
 .mi small{color:var(--mut);display:block;font-size:12px}
 .mi .grow{flex:1}
+/* Ver 3.00: 데스크톱판 색 아이콘 · 도구 막대 구분선 · 작성 방법(▾) */
+svg.di{width:26px;height:26px;flex:none;overflow:hidden}
+.tb svg.di{width:27px;height:27px}
+.tbsep{flex:0 0 1px;align-self:stretch;background:var(--line);margin:9px 3px}
+.tb.grp{position:relative}
+.tb.grp::after{content:'';position:absolute;right:4px;top:4px;border-left:4px solid transparent;border-right:4px solid transparent;border-top:5px solid var(--mut)}
+.mi.grpi svg.di{width:28px;height:28px}
+#cmdSug svg.di{width:22px;height:22px}
 .mgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:6px}
 .fld{display:grid;gap:4px;margin:10px 0}
 .fld label{font-size:13px;color:var(--mut)}
@@ -260,6 +268,7 @@ svg.i{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.6;stro
   html:not(.noland) #tbtns{grid-row:2;flex-direction:column;overflow-x:hidden;overflow-y:auto;padding:0;-webkit-overflow-scrolling:touch}
   html:not(.noland) .tb{width:66px;height:56px}
   html:not(.noland) .tb small{max-width:62px}
+  html:not(.noland) .tbsep{flex:0 0 1px;margin:3px 8px}
   html:not(.noland) #unfoldBtn{top:50%;bottom:auto;right:0;transform:translateY(-50%);border-radius:18px 0 0 18px;border-right:0;height:44px;padding:0 10px 0 8px}
   html:not(.noland) #unfoldBtn svg.i{transform:rotate(90deg)}
   html:not(.noland) #side{left:auto;right:0;top:0;bottom:0;width:min(340px,72%);height:auto;border-top:0;border-left:1px solid var(--line);border-radius:0;box-shadow:-10px 0 30px #000a}
@@ -322,6 +331,7 @@ svg.i{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.6;stro
 
 <script src="js/hj-skel.js"></script>
 <script src="js/hj-core.js"></script>
+<script src="js/hj-icons.js"></script>
 <script src="js/hj-dxf.js"></script>
 <script src="js/hj-render.js"></script>
 <script src="js/hj-dim.js"></script>
@@ -333,6 +343,12 @@ svg.i{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.6;stro
 <script src="js/hj-mech.js"></script>
 <script src="js/hj-pcons.js"></script>
 <script src="js/hj-lisp.js"></script>
+<script src="js/hj-ui3.js"></script>
+<script src="js/hj-draw3.js"></script>
+<script src="js/hj-edit3.js"></script>
+<script src="js/hj-anno3.js"></script>
+<script src="js/hj-misc3.js"></script>
+<script src="js/hj-mech3.js"></script>
 <script src="js/hj-app.js"></script>
 </body>
 </html>

@@ -1,6 +1,7 @@
 /* HJ-CAD Mobile - 치수: 만들기 · 다시 그리기(치수 블록) · 공차 12가지 · ISO 286 끼워맞춤 · 치수 값으로 형상 고치기
    Ver 1.00 (2026-12-31 최초 작성) 작성자: Lee Ho Jeong
-   공차 설정은 데스크톱판 hjcad_dimedit 와 같은 형식 (XDATA HJCAD · "HJDIM" + JSON) 으로 저장 → PC 판에서도 그대로 */
+   공차 설정은 데스크톱판 hjcad_dimedit 와 같은 형식 (XDATA HJCAD · "HJDIM" + JSON) 으로 저장 → PC 판에서도 그대로
+   Ver 3.00 (2026-12-31 15:25) 세로좌표 치수 · 호 길이 치수 · 치수 꾸밈 (검사 치수 · 꺾인 치수선 · 치수 끊기, 데스크톱판 HJDECO 와 같음) */
 (function () {
 'use strict';
 const HJ = window.HJ; const { P, add, sub, mul, dot, cross, len, dist, unit, perp, lerp, ang, polar, normA, normD } = HJ.V;
@@ -84,13 +85,14 @@ function angFrame(e) {   // 각도 치수: 꼭짓점 · 두 방향 · 호 위치
 function measure(e) {
   switch (e.dt) {
     case 0: case 1: { if (!e.p13 || !e.p14) return 0; const u = linDir(e); return Math.abs(dot(sub(e.p14, e.p13), u)); }
-    case 2: case 5: { const f = angFrame(e); return f ? normA(f.a2 - f.a1) * R2D : 0; }
+    case 2: case 5: { const f = angFrame(e); if (!f) return 0; const A = normA(f.a2 - f.a1) * R2D; return e.arcLen ? A * D2R * dist(e.p15, e.p13) : A; }   // Ver 3.00: 호 길이 치수 = 각 × 반지름
     case 3: return e.p15 && e.p10 ? dist(e.p15, e.p10) : 0;
     case 4: return e.p15 && e.p10 ? dist(e.p15, e.p10) : 0;
+    case 6: return e.p13 && e.p10 ? Math.abs((e.f70 & 64) ? e.p13.x - e.p10.x : e.p13.y - e.p10.y) : 0;   // Ver 3.00: 세로좌표 치수
     default: return e.meas || 0;
   }
 }
-const isAng = e => e.dt === 2 || e.dt === 5;
+const isAng = e => (e.dt === 2 || e.dt === 5) && !e.arcLen;
 
 // ================================================================== 숫자 · 글자
 function fmtDim(v, dec, zin) { let s = (+v).toFixed(Math.max(0, dec)); if ((zin & 8) && s.includes('.')) s = s.replace(/0+$/, '').replace(/\.$/, ''); if (s === '-0') s = '0'; return s; }
@@ -118,13 +120,13 @@ function nominal(doc, e) { const s = style(doc, e); return isAng(e) ? measure(e)
 function compose(doc, e) {
   const s = style(doc, e), info = readInfo(e), m = info.method || 'none';
   const dec = info.dec != null ? info.dec : (isAng(e) ? s.dimadec : s.dimdec), tdec = info.tdec != null ? info.tdec : (s.dimtdec ?? dec);
-  const pre = e.dt === 3 ? '%%c' : e.dt === 4 ? 'R' : '';
+  const pre = e.dt === 3 ? '%%c' : e.dt === 4 ? 'R' : e.arcLen ? '⌒' : '';
   const nom = info.ovr != null ? +info.ovr : nominal(doc, e);
   const valStr = pre + fmtDim(nom, dec, s.dimzin ?? 8) + (isAng(e) ? '%%d' : '');
   let up = +info.up || 0, lo = +info.lo || 0;
   if (m === 'fit_dev' || m === 'fit_lim') { const fv = fitValues(info, nom); if (fv) { up = fv[0]; lo = fv[1]; } }
   const tf = s.dimtfac || 0.7;
-  let v = valStr, code1v = info.ovr != null ? valStr : '<>', tail = '';
+  let v = valStr, code1v = info.ovr != null || e.arcLen ? valStr : '<>', tail = '';
   const ovr = { dimtol: 0, dimlim: 0 };
   if (m === 'ref') { v = '(' + v + ')'; code1v = '(' + code1v + ')'; }
   else if (m === 'sym') { tail = '{\\H' + tf + 'x;%%p' + fmtDim(Math.abs(up), tdec, 8) + '}'; Object.assign(ovr, { dimtol: 1, dimtp: Math.abs(up), dimtm: Math.abs(up) }); }
@@ -207,7 +209,20 @@ function build(doc, e) {
       const m2 = add(mid, mul(up, gap + h / 2)); e.p11 = userLoc ? e.p11 : m2; out.push(textEnt(C.mtext, m2, h, rot)); boxAround(m2, rot);
     }
     out.push(PT(e.p15), PT(e.p10));
-  } else if (isAng(e)) {
+  } else if (e.dt === 6) {   // Ver 3.00: 세로좌표 치수 - 형체 점에서 지시선 끝까지 (가운데에서 꺾임), 끝에 값
+    if (!e.p13 || !e.p14) return null;
+    const xT = !!(e.f70 & 64), f = e.p13, q = e.p14;
+    const along = xT ? P(0, Math.sign(q.y - f.y) || 1) : P(Math.sign(q.x - f.x) || 1, 0);
+    const Lm = xT ? Math.abs(q.y - f.y) : Math.abs(q.x - f.x), off = xT ? q.x - f.x : q.y - f.y;
+    const s0 = add(f, mul(along, exo));
+    if (Math.abs(off) > 1e-9 && Lm > asz * 3) {
+      const m1 = add(f, mul(along, Lm * 0.5 - asz)), m2 = add(add(f, mul(along, Lm * 0.5 + asz)), xT ? P(off, 0) : P(0, off));
+      out.push(L_(s0, m1), L_(m1, m2), L_(m2, q));
+    } else out.push(L_(s0, xT ? P(f.x, q.y) : P(q.x, f.y)));
+    const rot = xT ? Math.PI / 2 : 0, mid = add(q, mul(along, gap + tw / 2));
+    e.p11 = userLoc ? e.p11 : mid; out.push(textEnt(C.mtext, e.p11, h, readable(Math.atan2(along.y, along.x) + (xT ? 0 : 0)))); boxAround(e.p11, rot);
+    out.push(PT(e.p13), PT(e.p10 || P(0, 0)));
+  } else if (isAng(e) || e.arcLen) {
     const f = angFrame(e); if (!f) return null;
     const { X, R } = f, a1 = f.a1, a2 = f.a2;
     const sw = normA(a2 - a1);
@@ -226,9 +241,49 @@ function build(doc, e) {
     e.p11 = mid; out.push(textEnt(C.mtext, mid, h, rot)); boxAround(mid, rot);
     out.push(PT(X));
   } else return null;
-  e.meas = isAng(e) ? measure(e) * D2R : measure(e);
+  if (e.deco) { try { applyDeco(doc, e, out, { h, gap, tw }); } catch (er) { console.warn('치수 꾸밈', er); } }   // Ver 3.00: 검사 치수 · 꺾기 · 끊기 (데스크톱판 HJDECO 와 같음)
+  e.meas = isAng(e) ? measure(e) * D2R : e.arcLen ? (angFrame(e) ? normA(angFrame(e).a2 - angFrame(e).a1) : 0) : measure(e);
   e.txt = C.code1;
   return out;
+}
+
+// ================================================================== Ver 3.00: 치수 꾸밈 (데스크톱판 hjcad_dimdeco 와 같은 모양 · 같은 XDATA 'HJDECO')
+function applyDeco(doc, e, out, z) {
+  const d = e.deco, mt = out.find(x => x.t === 'MTEXT'); const h = mt ? mt.h : z.h, g = Math.max(Math.abs(z.gap), 0.2 * h);
+  const LN = (a, b) => L_(a, b);
+  if (d.jog && (e.dt === 0 || e.dt === 1) && e.p13 && e.p14 && e.p10) {
+    const u = linDir(e), dp = e.p10, proj = q => add(dp, mul(u, dot(sub(q, dp), u))), e1 = proj(e.p13), e2 = proj(e.p14);
+    const t = +d.jog.t || 0.25, c = lerp(e1, e2, t), dd = 0.75 * h, n = perp(u), sg = dot(sub(e2, e1), u) >= 0 ? 1 : -1, uu = mul(u, sg);
+    for (let i = 0; i < out.length; i++) { const x = out[i]; if (x.t !== 'LINE') continue; const L = dist(x.a, x.b); if (L < 1e-9) continue; const lu = unit(sub(x.b, x.a)); if (Math.abs(cross(lu, u)) > 1e-6) continue;
+      if (Math.abs(dot(sub(c, x.a), perp(lu))) > 1e-6 * Math.max(1, L)) continue; const sc = dot(sub(c, x.a), lu); if (sc > dd && sc < L - dd) { out.splice(i, 1, LN(x.a, add(x.a, mul(lu, sc - dd))), LN(add(x.a, mul(lu, sc + dd)), x.b)); break; } }
+    const Q = (a, b) => add(add(c, mul(uu, a)), mul(n, b));
+    out.push({ t: 'LWPOLYLINE', layer: '0', color: 0, lt: 'BYBLOCK', lw: -2, closed: false, v: [Q(-dd, 0), Q(-dd / 3, dd), Q(dd / 3, -dd), Q(dd, 0)].map(q => ({ x: q.x, y: q.y, b: 0 })) });
+  }
+  if (d.breaks && d.breaks.with && d.breaks.with.length) {
+    const gap = +d.breaks.gap || 3, pcs = [];
+    for (const r of d.breaks.with) { const o = typeof r === 'number' ? doc.byId(r) : doc.ents.find(x => x.h === r); if (o && o !== e && HJ.entPieces) pcs.push(...HJ.entPieces(doc, o)); }
+    if (pcs.length) for (let i = out.length - 1; i >= 0; i--) {
+      const x = out[i]; if (x.t !== 'LINE') continue; const L = dist(x.a, x.b); if (L < gap * 0.5) continue; const u = unit(sub(x.b, x.a)), seg = { k: 'L', a: x.a, b: x.b }, ss = [];
+      for (const q of pcs) for (const pt of HJ.interPieces(seg, q, false, false)) { const sv = dot(sub(pt, x.a), u); if (sv > 1e-6 && sv < L - 1e-6) ss.push(sv); }
+      if (!ss.length) continue; ss.sort((a, b) => a - b); const cuts = [];
+      for (const sv of ss) { const a0 = sv - gap / 2, a1 = sv + gap / 2; if (cuts.length && a0 <= cuts[cuts.length - 1][1]) cuts[cuts.length - 1][1] = Math.max(cuts[cuts.length - 1][1], a1); else cuts.push([a0, a1]); }
+      const rep = []; let xx = 0; const Pt = sv => add(x.a, mul(u, sv));
+      for (const [c0, c1] of cuts) { if (c0 > xx + 1e-9) rep.push(LN(Pt(xx), Pt(Math.min(c0, L)))); xx = Math.max(xx, c1); }
+      if (xx < L - 1e-9) rep.push(LN(Pt(xx), x.b)); out.splice(i, 1, ...rep);
+    }
+  }
+  if (d.insp && mt) {
+    const rot = (mt.rot || 0) * D2R, cs = Math.cos(rot), sn = Math.sin(rot), w = textWidth(mt.s, h), ix = mt.p.x, iy = mt.p.y;
+    const x0 = -w / 2, y0 = -h / 2, y1 = h / 2, label = String(d.insp.label || ''), rate = String(d.insp.rate || '');
+    const wl = label ? textWidth(label, h) : 0, wr = rate ? textWidth(rate, h) : 0, va = x0 - g, vb = x0 + w + g;
+    const xa = label ? va - (wl + 2 * g) : va, xb = rate ? vb + (wr + 2 * g) : vb, bot = y0 - g, top = y1 + g, ym = (bot + top) / 2, r = (top - bot) / 2;
+    const T = (x, y) => P(ix + x * cs - y * sn, iy + x * sn + y * cs), shape = +d.insp.shape || 0;
+    const pl = (pts, bl) => out.push({ t: 'LWPOLYLINE', layer: '0', color: 0, lt: 'BYBLOCK', lw: -2, closed: true, v: pts.map((q, i) => ({ x: q.x, y: q.y, b: bl ? bl[i] : 0 })) });
+    if (shape === 0) pl([T(xa, top), T(xa, bot), T(xb, bot), T(xb, top)], [1, 0, 1, 0]);
+    else if (shape === 1) pl([T(xa, top), T(xa - r, ym), T(xa, bot), T(xb, bot), T(xb + r, ym), T(xb, top)]);
+    if (shape === 0 || shape === 1) { if (label) out.push(LN(T(va, bot), T(va, top))); if (rate) out.push(LN(T(vb, bot), T(vb, top))); }
+    for (const [str, xc] of [[label, (xa + va) / 2], [rate, (vb + xb) / 2]]) if (str) { const q = T(xc, ym); out.push({ t: 'TEXT', layer: '0', color: 0, lt: 'BYBLOCK', lw: -2, p: q, p2: q, h, rot: normD(rot * R2D), s: str, style: 'HJ_KOR', wf: 1, ha: 1, va: 2 }); }
+  }
 }
 
 function regen(doc, e, noUndo) {
@@ -257,6 +312,7 @@ function overrides(e, doc) {
 }
 function infoXdata(info) {
   const o = {}; for (const k in DEFAULT_INFO) o[k] = info[k] !== undefined ? info[k] : DEFAULT_INFO[k];
+  if (info.arcLen) o.arcLen = true;   // Ver 3.00: 호 길이 치수
   const s = JSON.stringify(o); const out = [[1000, 'HJDIM']]; for (let i = 0; i < s.length; i += 200) out.push([1000, s.substr(i, 200)]); return out;
 }
 
@@ -288,6 +344,18 @@ function radial(doc, circ, pick, loc, dia) {
 }
 function angular(doc, l1, l2, loc) {
   const e = newDim(doc, { dt: 2, p13: P(l1.a.x, l1.a.y), p14: P(l1.b.x, l1.b.y), p15: P(l2.a.x, l2.a.y), p10: P(l2.b.x, l2.b.y), p16: P(loc.x, loc.y), info: Object.assign({}, DEFAULT_INFO, { dec: 0 }) });
+  regen(doc, e, true); return e;
+}
+
+// Ver 3.00: 세로좌표 치수 (xType = X 값을 잼) · 호 길이 치수 (3점 각도 치수 + 호 길이 값)
+function ordinate(doc, origin, feat, lead, xType) {
+  const e = newDim(doc, { dt: 6, p10: P(origin.x, origin.y), p13: P(feat.x, feat.y), p14: P(lead.x, lead.y), f70: xType ? 64 : 0 });
+  regen(doc, e, true); return e;
+}
+function arcLength(doc, arc, loc) {
+  const a1 = arc.a1 * D2R, a2 = arc.a2 * D2R;
+  const e = newDim(doc, { dt: 5, p15: P(arc.c.x, arc.c.y), p13: polar(arc.c, arc.r, a1), p14: polar(arc.c, arc.r, a2), p10: P(loc.x, loc.y), p16: P(loc.x, loc.y), arcLen: true });
+  e.info.arcLen = true;
   regen(doc, e, true); return e;
 }
 
@@ -377,5 +445,5 @@ function setValue(doc, dim, newVal) {
   return moved.size ? 'ok' : 'nogeom';
 }
 
-HJ.Dim = { build, regen, measure, nominal, compose, readInfo, overrides, infoXdata, linear, radial, angular, setValue, isoFit, METHODS, HOLE_FITS, SHAFT_FITS, DEFAULT_INFO, style, fmtDim, isAng, fromDxf, toDxf, fitValues, fitLabel };
+HJ.Dim = { ordinate, arcLength, newDim, build, regen, measure, nominal, compose, readInfo, overrides, infoXdata, linear, radial, angular, setValue, isoFit, METHODS, HOLE_FITS, SHAFT_FITS, DEFAULT_INFO, style, fmtDim, isAng, fromDxf, toDxf, fitValues, fitLabel };
 })();

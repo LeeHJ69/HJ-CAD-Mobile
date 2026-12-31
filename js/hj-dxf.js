@@ -2,7 +2,8 @@
    Ver 1.00 (2026-12-31 최초 작성) 작성자: Lee Ho Jeong
    Ver 2.00 (2026-12-31 10:55) 파라메트릭 구속 읽기 · 쓰기 (루트 사전 HJCAD_PARAM XRECORD - 데스크톱판과 같음), ENTITIES 뒤 OBJECTS 구역도 읽음
    · 읽기: R12 ~ R2018 ASCII DXF, 문자 인코딩 (R2007 이후 UTF-8 / 이전은 $DWGCODEPAGE, \U+ \M+ 코드), 블록 · 속성 · 치수 블록 · 해치 · OCS(뒤집힌 호)
-   · 쓰기: R2018 (AC1032) - 데스크톱판과 같은 ezdxf 골격, 레이어 · 선종류 · 블록 · 치수 블록 · XDATA(HJCAD/HJDIM) 유지 */
+   · 쓰기: R2018 (AC1032) - 데스크톱판과 같은 ezdxf 골격, 레이어 · 선종류 · 블록 · 치수 블록 · XDATA(HJCAD/HJDIM) 유지
+   Ver 3.00 (2026-12-31 15:25) 치수 꾸밈 XDATA HJDECO · 호 길이 치수 표시 · 점 스타일 $PDMODE · $PDSIZE 읽기 · 쓰기 */
 (function () {
 'use strict';
 const HJ = window.HJ; const { P } = HJ.V; const D2R = HJ.D2R, R2D = HJ.R2D;
@@ -71,6 +72,8 @@ function parse(input, name) {
         else if (v === '$CELTSCALE' && c === 40) doc.header.celtscale = num(val) || 1;
         else if (v === '$DIMSCALE' && c === 40) doc.header.dimscale = num(val) || 1;
         else if (v === '$INSUNITS' && c === 70) doc.header.insunits = int(val);
+        else if (v === '$PDMODE' && c === 70) doc.header.pdmode = int(val);   // Ver 3.00
+        else if (v === '$PDSIZE' && c === 40) doc.header.pdsize = num(val);
         else if (v === '$CLAYER' && c === 8) doc.clayer = fix(val.trim());
         else if (v === '$MIRRTEXT' && c === 70) doc.header.mirrtext = int(val);
         else if (v === '$DIMSTYLE' && c === 2) doc.header.dimstyle = val.trim();
@@ -315,7 +318,8 @@ function makeEnt(type, g, fix, doc) {
       e.txt = fix(getV(g, 1, '')); e.meas = getV(g, 42) != null ? num(getV(g, 42)) : null; e.ang = num(getV(g, 50, 0)); e.trot = getV(g, 53) != null ? num(getV(g, 53)) : null;
       e.att71 = int(getV(g, 71, 5));
       e.ovr = dstyleOverrides(e.xd);
-      try { if (e.xd && e.xd.HJCAD) { const t = e.xd.HJCAD.filter(x => x[0] === 1000).map(x => x[1]); if (t[0] === 'HJDIM') e.info = JSON.parse(t.slice(1).join('')); } } catch (er) { /* 무시 */ }
+      try { if (e.xd && e.xd.HJCAD) { const t = e.xd.HJCAD.filter(x => x[0] === 1000).map(x => x[1]); if (t[0] === 'HJDIM') { e.info = JSON.parse(t.slice(1).join('')); if (e.info && e.info.arcLen) e.arcLen = true; } } } catch (er) { /* 무시 */ }
+      try { if (e.xd && e.xd.HJDECO) { const t = e.xd.HJDECO.filter(x => x[0] === 1000).map(x => x[1]); if (t[0] === 'HJDECO') e.deco = JSON.parse(t.slice(1).join('')); } } catch (er) { /* 무시 */ }   // Ver 3.00: 치수 꾸밈
       return e;
     }
     case 'LEADER': {
@@ -493,7 +497,7 @@ function write(doc) {
   for (const e of doc.ents) if (e.t === 'DIMENSION' && (!e.blk || !doc.blocks.has(e.blk)) && HJ.Dim) HJ.Dim.regen(doc, e, true);
 
   // ---- 쓰는 데 필요한 이름 모으기
-  const usedLt = new Set(), usedStyle = new Set(), usedApp = new Set(['ACAD', 'HJCAD']);
+  const usedLt = new Set(), usedStyle = new Set(), usedApp = new Set(['ACAD', 'HJCAD', 'HJDECO']);
   const scan = e => {
     if (e.lt && !['BYLAYER', 'BYBLOCK', 'CONTINUOUS'].includes(e.lt.toUpperCase())) usedLt.add(e.lt.toUpperCase());
     if (typeof e.style === 'string' && e.style) usedStyle.add(e.style.toUpperCase());
@@ -600,6 +604,9 @@ function write(doc) {
   };
   // 자리표시 줄 바꾸기 (내용이 없으면 줄째 뺌 - 빈 값 줄 '  1\n' 은 그대로 둠)
   let txt = skel.replace(/@@[A-Z_]+@@(\n?)/g, (m, nl) => { const k = m.trim(); const v = rep[k]; if (v == null) return m; return v === '' ? '' : v + nl; });
+  // Ver 3.00: 점 스타일 ($PDMODE · $PDSIZE)
+  if (doc.header.pdmode) txt = txt.replace('  9\n$PDMODE\n 70\n0\n', `  9\n$PDMODE\n 70\n${doc.header.pdmode | 0}\n`);
+  if (doc.header.pdsize) txt = txt.replace('  9\n$PDSIZE\n 40\n0.0\n', `  9\n$PDSIZE\n 40\n${fnum(doc.header.pdsize)}\n`);
   if (pcObj) {
     const ent0 = '  3\nEZDXF_META\n350\n2D\n', iE = txt.indexOf(ent0), iEnd = txt.lastIndexOf('  0\nENDSEC\n  0\nEOF');
     if (iE > 0 && iEnd > iE) { txt = txt.slice(0, iE + ent0.length) + `  3\nHJCAD_PARAM\n350\n${pcObj.h}\n` + txt.slice(iE + ent0.length, iEnd) + pcObj.text + '\n' + txt.slice(iEnd); }
@@ -717,6 +724,7 @@ function writeEnt(w, e, owner, ctx) {
       // XDATA: 치수 스타일 덮어쓰기(공차) + HJCAD
       const xd = Object.assign({}, e.xd || {});
       if (HJ.Dim && e.info) { const o = HJ.Dim.overrides(e, ctx.doc); if (o) xd.ACAD = o; else delete xd.ACAD; xd.HJCAD = HJ.Dim.infoXdata(e.info); }
+      delete xd.HJDECO; if (e.deco && Object.keys(e.deco).length) { const dc = JSON.parse(JSON.stringify(e.deco)); if (dc.breaks && dc.breaks.with) dc.breaks.with = dc.breaks.with.map(r => typeof r === 'number' ? (ctx.hmap.get(r) || (ctx.doc.byId(r) || {}).h) : r).filter(Boolean); const js = JSON.stringify(dc), tags = [[1000, 'HJDECO']]; for (let i = 0; i < js.length; i += 240) tags.push([1000, js.slice(i, i + 240)]); xd.HJDECO = tags; }
       xdata(w, { xd: Object.keys(xd).length ? xd : null });
       return;
     }

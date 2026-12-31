@@ -15,14 +15,17 @@
    Ver 2.04 (2026-12-31 12:42) 가로모드 - 가로 화면이면 도구 막대를 오른쪽 세로 열로, 휴대폰 가로는 위쪽 막대를 왼쪽 세로 단추 줄 ·
      명령 줄을 그림 화면 위로 (도면 높이 최대, iPhone 844×390 기준 그림 화면 높이 187 → 344), 키패드 · 패널은 오른쪽에서 나옴,
      도구 막대 접기 단추 (접으면 그림 화면 [도구] 단추로 폄), 설정에 '가로 화면 배치' · '도구 막대 접기',
-     2.03 에서 실행취소 · 다시실행 · 패널 단추 그림이 빠지던 문제 고침 */
+     2.03 에서 실행취소 · 다시실행 · 패널 단추 그림이 빠지던 문제 고침
+   Ver 3.00 (2026-12-31 15:25) 3차판 - 데스크톱판 명령 대부분 (그리기 · 수정 · 편집 · 치수 · 주석 · 편의 · 레이어 · 조회 · 보기 · 기계설계 일부, 약 120개),
+     도구 막대를 데스크톱판과 같은 분류 · 순서 · 색 아이콘으로 (13 분류, 구분선), 단추를 길게 누르면 작성 방법 목록 (원 · 호 · 타원 …),
+     명령 실행표 HJ.ACT, 손잡이 크기 설정, 이전 화면 기록 */
 (function () {
 'use strict';
 const HJ = window.HJ; const { P, add, sub, mul, dot, cross, len, dist, unit, perp, lerp, ang, polar, normA, normD } = HJ.V;
 const D2R = HJ.D2R, R2D = HJ.R2D, M = HJ.M, TAU = Math.PI * 2;
 const $ = id => document.getElementById(id);
 const esc = HJ.esc;
-HJ.VERSION = '2.04'; HJ.UPDATED = '2026-12-31';
+HJ.VERSION = '3.00'; HJ.UPDATED = '2026-12-31';
 Object.defineProperty(HJ, 'isArtifact', { get: () => !!(window.claude && window.claude.use) });   // claude.ai 미리보기 화면 안인가
 
 // ================================================================== 아이콘 (직접 그림, 24 × 24)
@@ -58,10 +61,14 @@ const IC = {
 };
 const icon = (n, cls) => `<svg class="i ${cls || ''}" viewBox="0 0 24 24" aria-hidden="true"><path d="${IC[n] || IC.point}"/></svg>`;
 HJ.icon = icon;
+// Ver 3.00: 데스크톱판과 같은 색 아이콘 (hj-icons.js)
+const dicon = n => HJ.DICON && HJ.DICON[n] ? `<svg class="di" viewBox="0 0 24 24" aria-hidden="true" font-family="Arial,Helvetica,sans-serif" stroke-linecap="round" stroke-linejoin="round">${HJ.DICON[n]}</svg>` : '';
+HJ.dicon = dicon;
+// 앱 안의 기본 명령 (command() 의 map) - 도구 막대에 보일 수 있는 것
+const MAP_CMDS = ['NEW', 'OPEN', 'SAVE', 'SAVEAS', 'PLOT', 'UNDO', 'REDO', 'SHEET', 'ATTEDIT', 'PDFIN', 'SELECTALL', 'ZOOMEXT', 'ZOOMIN', 'ZOOMOUT', 'BG', 'LWT', 'GRID', 'LAYER', 'LAYSTD', 'HOLE', 'BOLT', 'MELEM', 'KEYWAY', 'BEARING', 'GEAR', 'AUTO3D', 'REVOLVE', 'EXTRUDE', 'LISP', 'APPLOAD', 'SOCKETBOLT', 'HEXBOLT'];
 
-const CATS = [
-  ['draw', '그리기'], ['modify', '수정'], ['dim', '치수'], ['annot', '주석'], ['mech', '기계'], ['param', '구속'], ['3d', '3D'], ['query', '조회'], ['lisp', 'LISP'], ['view', '보기'],
-];
+const shortName = n => String(n).replace(/\.\.\.$/, '').replace(/\s*\(.*\)$/, '');
+const CATS = HJ.TB ? HJ.TB.map(r => [r[0], r[1]]) : [['draw', '그리기'], ['modify', '수정'], ['dim', '치수'], ['annot', '주석'], ['mech', '기계'], ['param', '구속'], ['3d', '3D'], ['query', '조회'], ['lisp', 'LISP'], ['view', '보기']];   // Ver 3.00: 데스크톱판 도구 막대 순서
 const EXTRA = [   // 명령 표에 없는 도구 막대 단추
   ['SHEET', 'annot', '표준 양식', 'sheet'], ['ATTEDIT', 'annot', '표제란 고치기', 'sheet'],
   ['AUTO3D', '3d', '투상도→3D', 'auto3d'], ['REVOLVE', '3d', '회전체', 'revolve'], ['EXTRUDE', '3d', '돌출', 'extrude'],
@@ -153,9 +160,38 @@ class App {
   renderCats() {
     const c = this.settings.cat || 'draw';
     for (const b of $('cats').children) b.classList.toggle('on', b.dataset.c === c);
-    const list = HJ.COMMANDS.filter(x => x[1] === c).map(x => [x[0], x[2], x[3]]).concat(EXTRA.filter(x => x[1] === c).map(x => [x[0], x[2], x[3]]));
-    $('tbtns').innerHTML = list.map(([id, n, ic]) => `<button class="tb" data-cmd="${id}" title="${esc(n)}">${icon(ic)}<small>${esc(n)}</small></button>`).join('');
+    let html = '';
+    const row = HJ.TB && HJ.TB.find(r => r[0] === c);
+    if (row) {   // Ver 3.00: 데스크톱판과 같은 순서 · 구분선 · 색 아이콘
+      let sep = false;
+      for (const id of row[2]) {
+        if (id === '|') { sep = true; continue; }
+        const ci = this.cmdInfo(id); if (!ci) continue;
+        if (sep && html) html += '<i class="tbsep"></i>'; sep = false;
+        html += `<button class="tb${HJ.GROUP_HEAD && HJ.GROUP_HEAD[id] ? ' grp' : ''}" data-cmd="${id}" title="${esc(ci.n)}">${ci.svg}<small>${esc(ci.n)}</small></button>`;
+      }
+    } else {
+      const list = HJ.COMMANDS.filter(x => x[1] === c).map(x => [x[0], x[2], x[3]]).concat(EXTRA.filter(x => x[1] === c).map(x => [x[0], x[2], x[3]]));
+      html = list.map(([id, n, ic]) => `<button class="tb" data-cmd="${id}" title="${esc(n)}">${icon(ic)}<small>${esc(n)}</small></button>`).join('');
+    }
+    $('tbtns').innerHTML = html;
     this.markTool();
+  }
+  // Ver 3.00: 명령 이름 · 아이콘 (없는 명령이면 null)
+  cmdInfo(id) {
+    const c = HJ.COMMANDS.find(x => x[0] === id), x = EXTRA.find(y => y[0] === id), a = HJ.ACT && HJ.ACT[id];
+    if (!c && !x && !a && !MAP_CMDS.includes(id)) return null;
+    const n = c ? c[2] : x ? x[2] : a ? a.n : ((HJ.DESK_T && HJ.DESK_T[id]) || id);
+    const dn = HJ.CMD_ICON && HJ.CMD_ICON[id];
+    const svg = (dn && dicon(dn)) || (a && a.ic && dicon(a.ic)) || icon(c ? c[3] : x ? x[3] : a ? a.ic : 'point');
+    return { n: shortName(n), full: n, svg };
+  }
+  groupSheet(id) {   // Ver 3.00: 작성 방법 목록 (데스크톱판 도구 막대의 ▾)
+    const g = HJ.GROUPS && HJ.GROUPS[HJ.GROUP_HEAD[id]]; if (!g) return false;
+    const items = g[1].filter(([cid]) => this.cmdInfo(cid));
+    this.sheet(g[0] + ' - 작성 방법', `<div class="mlist">${items.map(([cid, sub]) => `<button class="mi grpi" data-g="${cid}">${this.cmdInfo(cid).svg}<span>${esc(sub)}</span><small>${cid}</small></button>`).join('')}</div>`, [['닫기', '']]);
+    $('shBody').onclick = e => { const b = e.target.closest('button[data-g]'); if (!b) return; this.closeSheet(); this.command(b.dataset.g); };
+    return true;
   }
   markTool() { const id = this.tool && this.tool._cmd; for (const b of $('tbtns').children) b.classList.toggle('on', b.dataset.cmd === id); }
 
@@ -172,7 +208,12 @@ class App {
     $('sideTabs').onclick = e => { const b = e.target.closest('button[data-p]'); if (b) this.openSide(b.dataset.p); };
     $('cats').onclick = e => { const b = e.target.closest('button'); if (!b) return; this.settings.cat = b.dataset.c; this.saveSettings(); this.renderCats(); };
     $('foldBtn').onclick = () => this.setFold(true); $('unfoldBtn').onclick = () => this.setFold(false);
-    $('tbtns').onclick = e => { const b = e.target.closest('button[data-cmd]'); if (b) this.command(b.dataset.cmd); };
+    $('tbtns').onclick = e => { const b = e.target.closest('button[data-cmd]'); if (!b) return; if (this._lpDone) { this._lpDone = false; return; } this.command(b.dataset.cmd); };
+    // Ver 3.00: 단추를 길게 누르면 작성 방법 목록 (원 · 호 · 타원 …)
+    $('tbtns').addEventListener('pointerdown', e => { const b = e.target.closest('button.grp'); clearTimeout(this._lpT); this._lpDone = false; if (!b) return; const x0 = e.clientX, y0 = e.clientY; this._lpXY = [x0, y0]; this._lpT = setTimeout(() => { this._lpDone = true; this.groupSheet(b.dataset.cmd); }, 480); });
+    $('tbtns').addEventListener('pointermove', e => { if (this._lpXY && Math.hypot(e.clientX - this._lpXY[0], e.clientY - this._lpXY[1]) > 10) clearTimeout(this._lpT); });
+    for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) $('tbtns').addEventListener(ev, () => clearTimeout(this._lpT));
+    $('tbtns').addEventListener('contextmenu', e => { const b = e.target.closest('button.grp'); if (b) { e.preventDefault(); clearTimeout(this._lpT); this._lpDone = false; this.groupSheet(b.dataset.cmd); } });
     $('chips').onclick = e => { const b = e.target.closest('button'); if (!b) return; const k = b.dataset.chip; if (k === 'kp') { this.showKeypad(); return; } this.settings[k] = !this.settings[k]; this.saveSettings(); this.renderChips(); this.needOver = true; };
     $('chips').addEventListener('contextmenu', e => { e.preventDefault(); this.snapSettings(); });
     let chipTimer = null; $('chips').addEventListener('pointerdown', e => { const b = e.target.closest('[data-chip="snap"]'); if (b) chipTimer = setTimeout(() => { chipTimer = 'done'; this.snapSettings(); }, 550); });
@@ -245,7 +286,7 @@ class App {
     // 손잡이
     if (!this.tool && this.sel.size && this.sel.size <= 60) {
       ctx.fillStyle = '#2f7cf6'; ctx.strokeStyle = '#fff'; ctx.lineWidth = 1;
-      for (const id of this.sel) { const e = doc.byId(id); if (!e) continue; for (const g of HJ.grips(e)) { const x = r.sx(g.p.x), y = r.sy(g.p.y); ctx.fillRect(x - 5, y - 5, 10, 10); ctx.strokeRect(x - 5, y - 5, 10, 10); } }
+      for (const id of this.sel) { const e = doc.byId(id); if (!e) continue; for (const g of HJ.grips(e)) { const x = r.sx(g.p.x), y = r.sy(g.p.y); const gs = (this.settings.gripPx || 10) / 2; ctx.fillRect(x - gs, y - gs, gs * 2, gs * 2); ctx.strokeRect(x - gs, y - gs, gs * 2, gs * 2); } }
     }
     // 미리보기
     if (this.tool && this.cursor) {
@@ -322,6 +363,7 @@ class App {
   }
   fit(doc, pad) {
     doc = doc || this.doc; if (!doc) return;
+    if (HJ.vhPush && doc === this.doc) HJ.vhPush(this);   // Ver 3.00: 이전 화면 (ZOOMPREV)
     const bbs = [];
     for (const e of doc.ents) { if (e.t === 'XLINE' || e.t === 'RAY') continue; const b = HJ.entBBox(doc, e); if (HJ.bboxValid(b)) bbs.push(b); }
     let bb = [Infinity, Infinity, -Infinity, -Infinity];
@@ -415,6 +457,7 @@ class App {
   }
   endGesture() {
     const g = this.gesture; this.gesture = null; this.needBase = this.needOver = true;
+    if (g && g.moved && g.v0 && HJ.vhPush) HJ.vhPush(this, g.v0);   // Ver 3.00: 이전 화면
     if (this.pointers.size === 1) { const id = [...this.pointers.keys()][0]; this.pointers.delete(id); }   // 남은 손가락은 무시
     // Ver 2.00: 두 손가락으로 톡 (짧게 · 거의 안 움직임) = 마우스 오른쪽 클릭
     if (g && !g.moved && g.n === 2 && Date.now() - g.t0 < 450) {
@@ -578,7 +621,7 @@ class App {
     return best || hatch;
   }
   gripAt(s) {
-    const tol = (s.type === 'touch' ? 20 : 12);
+    const tol = (s.type === 'touch' ? 20 : 12) + Math.max(0, ((this.settings.gripPx || 10) - 10) / 2);
     for (const id of this.sel) { const e = this.doc.byId(id); if (!e) continue; for (const g of HJ.grips(e)) { if (Math.hypot(this.ren.sx(g.p.x) - s.x, this.ren.sy(g.p.y) - s.y) <= tol) return g; } }
     return null;
   }
@@ -653,6 +696,14 @@ class App {
       SETTINGS: () => this.settingsSheet(), HELP: () => this.about(), LAYSTD: () => { if (this.doc) { this.doc.addStdLayers(); this.renderLayers(); this.toast('기본 레이어 13개를 넣었습니다'); } },
     };
     if (map[up]) { if (!this.doc && !['NEW', 'OPEN', 'SHEET', 'SH', 'PDFIN', 'SETTINGS', 'HELP', 'BG'].includes(up)) { this.toast('먼저 도면을 열거나 새 도면을 만드세요'); return; } if (this.tool && !['ZOOMEXT', 'ZE', 'Z', 'ZOOMIN', 'ZOOMOUT', 'BG', 'LWT', 'GRID', 'LAYER', 'LA', 'PR'].includes(up)) this.escape(true); map[up](); return true; }
+    const act = HJ.findAct && HJ.findAct(up);   // Ver 3.00: 바로 실행하는 명령
+    if (act) {
+      if (!this.doc && !act.noDoc) { this.toast('먼저 도면을 열거나 새 도면을 만드세요'); return; }
+      if (!act.keep) this.escape(true);
+      this.lastCmd = act.id;
+      try { act.run(this); } catch (err) { console.error(err); this.toast('오류: ' + err.message); }
+      this.redraw(true); this.refreshPrompt(); return true;
+    }
     if (HJ.Lisp && this.doc && HJ.Lisp.has(this, up.replace(/^C:/, ''))) { this.escape(true); HJ.Lisp.run(this, up.replace(/^C:/, '')); return true; }   // Ver 2.00: 불러온 LISP 의 c: 명령
     this.toast(`'${id}' 명령을 찾지 못했습니다`); return false;
   }
@@ -721,10 +772,10 @@ class App {
     const s = $('pInput').value.trim(), box = $('cmdSug');
     if (!s || (this.tool && /^[@\d.\-<,]/.test(s)) || /^[@\d.\-<,]/.test(s)) { box.style.display = 'none'; return; }
     const up = s.toUpperCase();
-    const ext = EXTRA.map(x => [x[0], x[1], x[2], x[3], []]).concat(HJ.Lisp && this.doc ? HJ.Lisp.commands(this).map(n => [n, 'lisp', 'LISP ' + n, 'lisp', []]) : []);
+    const ext = EXTRA.map(x => [x[0], x[1], x[2], x[3], []]).concat(Object.values(HJ.ACT || {}).map(a => [a.id, a.cat, a.n, a.ic, a.al])).concat(HJ.Lisp && this.doc ? HJ.Lisp.commands(this).map(n => [n, 'lisp', 'LISP ' + n, 'lisp', []]) : []);
     const list = HJ.COMMANDS.concat(ext).filter(c => c[0].startsWith(up) || c[4].some(a => a.startsWith(up)) || c[2].includes(s)).slice(0, 8);
     if (!list.length) { box.style.display = 'none'; return; }
-    box.innerHTML = list.map(c => `<button data-cmd="${c[0]}">${icon(c[3])}<span>${esc(c[2])}</span><small>${esc([c[0]].concat(c[4]).join(' · '))}</small></button>`).join('');
+    box.innerHTML = list.map(c => `<button data-cmd="${c[0]}">${(HJ.CMD_ICON && HJ.CMD_ICON[c[0]] && dicon(HJ.CMD_ICON[c[0]])) || icon(c[3])}<span>${esc(c[2])}</span><small>${esc([c[0]].concat(c[4]).join(' · '))}</small></button>`).join('');
     box.style.display = 'block';
   }
   keyDown(e) {
@@ -980,11 +1031,11 @@ class App {
   }
   saveSettings() { try { localStorage.setItem('hjcad.set', JSON.stringify(this.settings)); } catch (e) { /* 저장 못 함 */ } }
   about() {
-    const cmds = HJ.COMMANDS.map(c => `<tr><td>${esc(c[2])}</td><td>${esc([c[0]].concat(c[4]).join(', '))}</td></tr>`).join('');
+    const cmds = HJ.COMMANDS.map(c => [c[2], [c[0]].concat(c[4])]).concat(Object.values(HJ.ACT || {}).map(a => [a.n, [a.id].concat(a.al)])).sort((a, b) => a[1][0] < b[1][0] ? -1 : 1).map(([n, ids]) => `<tr><td>${esc(n)}</td><td>${esc(ids.join(', '))}</td></tr>`).join('');
     this.sheet('도움말 · 프로그램 정보', `
       <p><b>HJ-CAD Mobile Ver ${HJ.VERSION}</b> (${HJ.UPDATED}) · 작성자 Lee Ho Jeong<br><span class="note">데스크톱판 HJ-CAD Ver 3.03 기준 iPhone · iPad 판. 업무용으로 직접 개발한 프로그램이며 상용(유료) 소프트웨어를 포함하지 않습니다.</span></p>
       <div class="sec">조작</div>
-      <p class="note">· 한 손가락: 누르고 끌면 확대경으로 정확한 점을 맞추고, 떼면 찍힙니다. 아무 명령도 없을 때 끌면 창 선택 (왼쪽→오른쪽 = 완전히 들어간 것, 오른쪽→왼쪽 = 걸친 것)<br>· 두 손가락: 화면 이동 · 확대 · 축소<br>· <b>두 손가락으로 톡</b> = 마우스 오른쪽 클릭: 명령 중이면 Enter(완료), 명령이 없으면 메뉴 (반복 · 고른 것 편집 · 치수 Ø 붙이기 · 전체 보기 · 실행취소 · 옵션). 아무것도 안 골랐으면 손가락 사이의 객체를 골라 메뉴를 엽니다 (iPad 마우스 · 트랙패드의 오른쪽 클릭도 같음)<br>· 두 번 누르기: 치수 → 치수 편집(공차 · 값 · 형상), 문자 → 고치기, 표제란 → 칸 고치기<br>· 길게 누르기: 그 객체의 속성<br>· 선택한 객체의 파란 손잡이를 끌면 끝점 · 꼭짓점 · 치수 위치를 바로 옮김<br>· 길이 · 좌표: 명령 줄 입력 칸 (x,y · @dx,dy · @길이&lt;각도 · 그냥 숫자 = 커서 방향 길이)<br>· 가로 화면: 도구 막대가 오른쪽 세로 열로 (휴대폰은 위쪽 단추가 왼쪽 세로 줄, 명령 줄은 그림 화면 위). 도구 막대의 접기 단추(⌄ · ›)로 접으면 그림 화면이 더 넓어지고, 그림 화면의 [도구] 단추로 다시 폄. 설정에서 '가로 화면 배치'를 끄면 예전 배치<br>· 스냅 단추를 길게 누르면 스냅 종류를 고릅니다<br>· iPad 키보드: 명령어를 바로 치고 Enter (L, C, TR …), Esc 취소, ⌘Z 실행취소, ⌘S 저장</p>
+      <p class="note">· 한 손가락: 누르고 끌면 확대경으로 정확한 점을 맞추고, 떼면 찍힙니다. 아무 명령도 없을 때 끌면 창 선택 (왼쪽→오른쪽 = 완전히 들어간 것, 오른쪽→왼쪽 = 걸친 것)<br>· 두 손가락: 화면 이동 · 확대 · 축소<br>· <b>두 손가락으로 톡</b> = 마우스 오른쪽 클릭: 명령 중이면 Enter(완료), 명령이 없으면 메뉴 (반복 · 고른 것 편집 · 치수 Ø 붙이기 · 전체 보기 · 실행취소 · 옵션). 아무것도 안 골랐으면 손가락 사이의 객체를 골라 메뉴를 엽니다 (iPad 마우스 · 트랙패드의 오른쪽 클릭도 같음)<br>· 두 번 누르기: 치수 → 치수 편집(공차 · 값 · 형상), 문자 → 고치기, 표제란 → 칸 고치기<br>· 도구 막대의 ▾ 표시 단추를 길게 누르기: 작성 방법 목록 (원 6가지 · 호 11가지 · 타원 · 스플라인 · 점 · 문자 · 해치 · 사각형 · 반지름 · 연속 치수)<br>· 길게 누르기: 그 객체의 속성<br>· 선택한 객체의 파란 손잡이를 끌면 끝점 · 꼭짓점 · 치수 위치를 바로 옮김<br>· 길이 · 좌표: 명령 줄 입력 칸 (x,y · @dx,dy · @길이&lt;각도 · 그냥 숫자 = 커서 방향 길이)<br>· 가로 화면: 도구 막대가 오른쪽 세로 열로 (휴대폰은 위쪽 단추가 왼쪽 세로 줄, 명령 줄은 그림 화면 위). 도구 막대의 접기 단추(⌄ · ›)로 접으면 그림 화면이 더 넓어지고, 그림 화면의 [도구] 단추로 다시 폄. 설정에서 '가로 화면 배치'를 끄면 예전 배치<br>· 스냅 단추를 길게 누르면 스냅 종류를 고릅니다<br>· iPad 키보드: 명령어를 바로 치고 Enter (L, C, TR …), Esc 취소, ⌘Z 실행취소, ⌘S 저장</p>
       <div class="sec">2차판 (Ver 2.00) 새 기능</div>
       <p class="note">· <b>[3D] 투상도 → 3D</b> (A3D): 도면 전체 또는 고른 범위의 투상도를 읽어 회전체 · 3면도 복원(제3각법 · 제1각법) · 돌출을 스스로 골라 3D 로 → STEP · STL 저장. 숨은선으로 구멍 깊이(관통 · 막힘 · 카운터보어)를 읽음<br>· <b>[기계]</b> 구멍 마법사(탭 · 관통 · 카운터보어 · 접시 · 드릴, 지시선) · 볼트 · 너트 · 와셔(육각 · 소켓 · 접시 · 둥근머리 · 작은 나사, 체결 길이 추천) · 멈춤링(C형 축용 · 구멍용 · E형) · 평행키 · 평행 핀 · 와셔 · 키홈 · 깊은 홈 볼 베어링 · 평기어(인벌류트) - 데스크톱판과 같은 규격 표<br>· <b>[구속]</b> 수평 · 수직 · 평행 · 직교 · 일치 · 동심 · 같음 · 고정 · 접선 · 동일선상 · 대칭, 치수 구속(이름 · 식 d2 = d1*2), 자동 구속, 매개변수 관리자 - 보라색 표시를 누르면 값 고치기 · 지우기. DXF 에 데스크톱판과 같은 형식으로 저장<br>· <b>[LISP]</b> LISP 창 · 파일 불러오기(.lsp) - (defun c:이름 ...) 은 명령으로 쓰고 이 기기에 저장됨. getpoint · ssget · entget · entmod · command(LINE · PLINE · CIRCLE · ARC · TEXT · MOVE · COPY …) 등</p>
       <div class="sec">명령어</div>

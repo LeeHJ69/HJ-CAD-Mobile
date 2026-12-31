@@ -1,5 +1,6 @@
 /* HJ-CAD Mobile - 화면 그리기: 블록 · 치수 펼치기, 문자(TEXT · MTEXT 서식 · 공차 쌓기), 선종류 · 선 굵기, 해치
-   Ver 1.00 (2026-12-31 최초 작성) 작성자: Lee Ho Jeong */
+   Ver 1.00 (2026-12-31 최초 작성) 작성자: Lee Ho Jeong
+   Ver 3.00 (2026-12-31 15:25) 점 스타일 ($PDMODE · $PDSIZE) 그리기 */
 (function () {
 'use strict';
 const HJ = window.HJ; const { P, add, sub, mul, dist, polar, normA } = HJ.V; const M = HJ.M, D2R = HJ.D2R, TAU = Math.PI * 2;
@@ -328,7 +329,18 @@ class Renderer {
         if (e.t === 'SPLINE' && e.closed) ctx.closePath();
         return true;
       }
-      case 'POINT': { const x = X(e.p.x), y = Y(e.p.y); ctx.moveTo(x - 2, y); ctx.lineTo(x + 2, y); ctx.moveTo(x, y - 2); ctx.lineTo(x, y + 2); return true; }
+      case 'POINT': {   // Ver 3.00: 점 스타일 ($PDMODE · $PDSIZE)
+        const x = X(e.p.x), y = Y(e.p.y), hd = HJ._doc && HJ._doc.header || {}, md = hd.pdmode | 0;
+        if (!md) { ctx.moveTo(x - 2, y); ctx.lineTo(x + 2, y); ctx.moveTo(x, y - 2); ctx.lineTo(x, y + 2); return true; }
+        const ps = hd.pdsize || 0, s = (ps > 0 ? ps * this.v.k : ps < 0 ? -ps / 100 * Math.min(this.W || 800, this.H || 600) : 0.05 * Math.min(this.W || 800, this.H || 600)) / 2, b = md & 31;
+        if (b === 2) { ctx.moveTo(x - s, y); ctx.lineTo(x + s, y); ctx.moveTo(x, y - s); ctx.lineTo(x, y + s); }
+        else if (b === 3) { ctx.moveTo(x - s, y - s); ctx.lineTo(x + s, y + s); ctx.moveTo(x + s, y - s); ctx.lineTo(x - s, y + s); }
+        else if (b === 4) { ctx.moveTo(x, y); ctx.lineTo(x, y - s); }
+        else if (b === 0) { ctx.moveTo(x - 1, y); ctx.lineTo(x + 1, y); }
+        if (md & 32) { ctx.moveTo(x + s * 0.7, y); ctx.arc(x, y, s * 0.7, 0, Math.PI * 2); }
+        if (md & 64) ctx.rect(x - s * 0.7, y - s * 0.7, s * 1.4, s * 1.4);
+        return true;
+      }
       case '3DFACE': { const q = e.q; ctx.moveTo(X(q[0].x), Y(q[0].y)); for (let i = 1; i < 4; i++) ctx.lineTo(X(q[i].x), Y(q[i].y)); ctx.closePath(); return true; }
       default: return false;
     }
