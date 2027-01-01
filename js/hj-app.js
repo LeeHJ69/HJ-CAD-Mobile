@@ -34,14 +34,16 @@
      스플라인 · 타원 자르기 (한 번 누르기 · 범위 모두), 스플라인끼리 겹친 곳도 자름 - 교점을 두 곡선 위에서 다시 맞춤
    Ver 3.03 (2027-01-01 17:06) 숫자 칸 자판: 아이폰 · 아이패드 숫자 자판에 − 가 없어 공차 아래 허용차(편차 공차) 등에 음수를 못 넣던 문제
      숫자 칸(공차 · 속성 좌표 · 크기 · 설정값)을 누르면 앱 숫자 자판: − · + · 부호 바꾸기(+/−) · 다음 칸 · 가(기기 자판)
-     첫 키는 원래 값을 바꿈(선택 상태), 자판이 창 · 칸을 가리지 않게 창을 비킴, 설정에서 끌 수 있음 */
+     첫 키는 원래 값을 바꿈(선택 상태), 자판이 창 · 칸을 가리지 않게 창을 비킴, 설정에서 끌 수 있음
+   Ver 3.04 (2027-01-01 18:21) 아이폰 가로모드에서 숫자 자판의 누르는 자리가 어긋나 엉뚱한 글자가 들어가던 문제
+     숫자 칸을 눌러도 칸에 포커스를 주지 않음 (아이폰이 입력 보조 막대를 띄우고 화면을 굴리던 것), 자판이 떠 있는 동안 화면이 굴러가면 원위치 */
 (function () {
 'use strict';
 const HJ = window.HJ; const { P, add, sub, mul, dot, cross, len, dist, unit, perp, lerp, ang, polar, normA, normD } = HJ.V;
 const D2R = HJ.D2R, R2D = HJ.R2D, M = HJ.M, TAU = Math.PI * 2;
 const $ = id => document.getElementById(id);
 const esc = HJ.esc;
-HJ.VERSION = '3.03'; HJ.UPDATED = '2027-01-01';
+HJ.VERSION = '3.04'; HJ.UPDATED = '2027-01-01';
 Object.defineProperty(HJ, 'isArtifact', { get: () => !!(window.claude && window.claude.use) });   // claude.ai 미리보기 화면 안인가
 
 // ================================================================== 아이콘 (직접 그림, 24 × 24)
@@ -246,7 +248,18 @@ class App {
     // Ver 3.03: 숫자 칸(공차 · 좌표 · 크기)은 기기 숫자 자판에 − 가 없어서 앱 자판을 띄움 (− + 부호 바꾸기 · 다음 칸)
     const coarse = () => matchMedia('(pointer:coarse)').matches && this.settings.numPad !== false;
     document.addEventListener('pointerdown', e => { const t = e.target; if (coarse() && this.isNumField(t) && t.dataset.sys !== '1') { t.dataset.im = t.dataset.im || t.getAttribute('inputmode'); t.setAttribute('inputmode', 'none'); } }, true);
-    document.addEventListener('focusin', e => { const t = e.target; if (coarse() && this.isNumField(t) && t.dataset.sys !== '1') { t.dataset.im = t.dataset.im || t.getAttribute('inputmode'); t.setAttribute('inputmode', 'none'); this.showFieldKeypad(t); } });
+    // Ver 3.04: 칸에 포커스를 주지 않음 - 아이폰은 포커스만 가도 입력 보조 막대를 띄우고 화면을 굴려서 (가로모드) 자판의 누르는 자리가 어긋남
+    let tS = null;
+    document.addEventListener('touchstart', e => { const t = e.target; tS = coarse() && e.touches.length === 1 && this.isNumField(t) && t.dataset.sys !== '1' ? { t, x: e.touches[0].clientX, y: e.touches[0].clientY } : null; }, { passive: true, capture: true });
+    document.addEventListener('touchend', e => {
+      const s0 = tS; tS = null; if (!s0 || e.target !== s0.t) return;
+      const c = e.changedTouches[0]; if (Math.hypot(c.clientX - s0.x, c.clientY - s0.y) > 10) return;   // 끌어서 굴린 것
+      e.preventDefault();   // 포커스 · click 막기
+      const ae = document.activeElement; if (ae && ae !== s0.t && ae !== document.body && ae.blur) ae.blur();
+      this.showFieldKeypad(s0.t);
+    }, { passive: false, capture: true });
+    document.addEventListener('focusin', e => { const t = e.target; if (coarse() && this.isNumField(t) && t.dataset.sys !== '1') { t.dataset.im = t.dataset.im || t.getAttribute('inputmode'); t.setAttribute('inputmode', 'none'); t.blur(); this.showFieldKeypad(t); } });   // 그래도 포커스가 가면 바로 풀기
+    addEventListener('scroll', () => { if (this.kpTarget && (scrollX || scrollY)) scrollTo(0, 0); });   // 자판이 떠 있는 동안 화면이 굴러가면 원위치
     document.addEventListener('pointerdown', e => { if (!this.kpTarget) return; const t = e.target; if (t === this.kpTarget || t.closest('#keypad')) return; if (this.isNumField(t)) return;
       const k0 = this.kpTarget; k0.dispatchEvent(new Event('change', { bubbles: true })); setTimeout(() => { if (this.kpTarget === k0) this.hideKeypad(); }, 380); }, false);   // 누른 단추의 click 이 끝난 뒤 닫음 (창이 움직여 단추가 빠지지 않게)
     $('mask').onclick = () => { if (Date.now() - (this._sheetT || 0) < 450) return; if (this._sheetCancel !== false) this.closeSheet(); };   // Ver 2.00: 창을 연 손가락의 뒤늦은 click 으로 바로 닫히지 않게
@@ -894,6 +907,7 @@ class App {
   showFieldKeypad(t) {
     if (this.kpTarget && this.kpTarget !== t) this.kpTarget.classList.remove('kpOn');
     this.kpTarget = t; this.kpFresh = true; t.classList.add('kpOn');
+    if (scrollX || scrollY) scrollTo(0, 0); const se = document.scrollingElement; if (se && se.scrollTop) se.scrollTop = 0;
     this.renderKeypad('fld');
     $('kpLabel').textContent = this.fieldLabel(t); this.kpShowVal();
     const kp = $('keypad'); kp.classList.add('on', 'fld');
@@ -923,7 +937,7 @@ class App {
     if (k === '다음') {   // 같은 창 · 패널의 다음 숫자 칸
       fire('change'); const box = t.closest('#shBody, #side, .sheet, form') || document.body;
       const all = [...box.querySelectorAll('input')].filter(x => this.isNumField(x) && x.offsetParent !== null), i = all.indexOf(t);
-      if (i >= 0 && i < all.length - 1) { const n = all[i + 1]; n.dataset.im = n.dataset.im || n.getAttribute('inputmode'); n.setAttribute('inputmode', 'none'); n.focus({ preventScroll: true }); this.showFieldKeypad(n); } else this.hideKeypad();
+      if (i >= 0 && i < all.length - 1) { const n = all[i + 1]; n.dataset.im = n.dataset.im || n.getAttribute('inputmode'); n.setAttribute('inputmode', 'none'); this.showFieldKeypad(n); } else this.hideKeypad();
       return;
     }
     if (k === '가') { const im = t.dataset.im || 'decimal'; this.hideKeypad(); t.dataset.sys = '1'; t.setAttribute('inputmode', 'text'); t.blur(); setTimeout(() => t.focus(), 40); t.addEventListener('blur', () => { delete t.dataset.sys; t.setAttribute('inputmode', im); }, { once: true }); return; }
