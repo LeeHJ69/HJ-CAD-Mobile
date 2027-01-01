@@ -31,14 +31,17 @@
      자르기 중 빈 곳에서 끌면 상자에 걸친 부분 모두 자름 (끄는 동안 지워질 조각을 빨갛게, 개수 표시), [울타리] = 그은 선에 걸친 부분,
      빈 곳을 두 번 누르면 상자 두 구석, 자르기 전에 고른 객체가 있으면 그것만 경계,
      바로 끌면 범위 · 누르고 멈췄다 끌면 확대경 겨누기 (선 위에서 시작해도 범위)
-     스플라인 · 타원 자르기 (한 번 누르기 · 범위 모두), 스플라인끼리 겹친 곳도 자름 - 교점을 두 곡선 위에서 다시 맞춤 */
+     스플라인 · 타원 자르기 (한 번 누르기 · 범위 모두), 스플라인끼리 겹친 곳도 자름 - 교점을 두 곡선 위에서 다시 맞춤
+   Ver 3.03 (2027-01-01 17:06) 숫자 칸 자판: 아이폰 · 아이패드 숫자 자판에 − 가 없어 공차 아래 허용차(편차 공차) 등에 음수를 못 넣던 문제
+     숫자 칸(공차 · 속성 좌표 · 크기 · 설정값)을 누르면 앱 숫자 자판: − · + · 부호 바꾸기(+/−) · 다음 칸 · 가(기기 자판)
+     첫 키는 원래 값을 바꿈(선택 상태), 자판이 창 · 칸을 가리지 않게 창을 비킴, 설정에서 끌 수 있음 */
 (function () {
 'use strict';
 const HJ = window.HJ; const { P, add, sub, mul, dot, cross, len, dist, unit, perp, lerp, ang, polar, normA, normD } = HJ.V;
 const D2R = HJ.D2R, R2D = HJ.R2D, M = HJ.M, TAU = Math.PI * 2;
 const $ = id => document.getElementById(id);
 const esc = HJ.esc;
-HJ.VERSION = '3.02'; HJ.UPDATED = '2026-12-31';
+HJ.VERSION = '3.03'; HJ.UPDATED = '2027-01-01';
 Object.defineProperty(HJ, 'isArtifact', { get: () => !!(window.claude && window.claude.use) });   // claude.ai 미리보기 화면 안인가
 
 // ================================================================== 아이콘 (직접 그림, 24 × 24)
@@ -156,8 +159,7 @@ class App {
     $('pOk').innerHTML = icon('ok'); $('pEsc').innerHTML = icon('esc'); $('shClose').innerHTML = icon('close');
     $('cats').innerHTML = CATS.map(([k, n]) => `<button data-c="${k}">${n}</button>`).join('');
     // 키패드
-    const keys = [['7'], ['8'], ['9'], ['@', 'k2'], ['⌫', 'k2'], ['4'], ['5'], ['6'], [',', 'k2'], ['<', 'k2'], ['1'], ['2'], ['3'], ['-', 'k2'], ['가', 'k2'], ['0'], ['.'], ['C', 'k2'], ['닫기', 'k2'], ['확인', 'ent']];
-    $('keypad').insertAdjacentHTML('beforeend', keys.map(([k, c]) => `<button class="${c || ''}" data-k="${k}">${k}</button>`).join(''));
+    this.renderKeypad('cmd');
     this.renderChips(); this.renderCats(); this.applyLayout();
   }
   // Ver 2.04: 도구 막대 접기 · 가로 화면 배치 (CSS 가 화면 방향에 맞춰 배치, 그림 화면 크기는 ResizeObserver 가 다시 맞춤)
@@ -241,6 +243,12 @@ class App {
     $('pOpts').onclick = e => { const b = e.target.closest('button'); if (b && this.tool) { this.tool.option(b.dataset.o); this.refreshPrompt(); this.needOver = true; } };
     $('cmdSug').onclick = e => { const b = e.target.closest('button'); if (b) { $('pInput').value = ''; this.suggest(); this.command(b.dataset.cmd); } };
     $('keypad').onclick = e => { const b = e.target.closest('button[data-k]'); if (b) this.keypadKey(b.dataset.k); };
+    // Ver 3.03: 숫자 칸(공차 · 좌표 · 크기)은 기기 숫자 자판에 − 가 없어서 앱 자판을 띄움 (− + 부호 바꾸기 · 다음 칸)
+    const coarse = () => matchMedia('(pointer:coarse)').matches && this.settings.numPad !== false;
+    document.addEventListener('pointerdown', e => { const t = e.target; if (coarse() && this.isNumField(t) && t.dataset.sys !== '1') { t.dataset.im = t.dataset.im || t.getAttribute('inputmode'); t.setAttribute('inputmode', 'none'); } }, true);
+    document.addEventListener('focusin', e => { const t = e.target; if (coarse() && this.isNumField(t) && t.dataset.sys !== '1') { t.dataset.im = t.dataset.im || t.getAttribute('inputmode'); t.setAttribute('inputmode', 'none'); this.showFieldKeypad(t); } });
+    document.addEventListener('pointerdown', e => { if (!this.kpTarget) return; const t = e.target; if (t === this.kpTarget || t.closest('#keypad')) return; if (this.isNumField(t)) return;
+      const k0 = this.kpTarget; k0.dispatchEvent(new Event('change', { bubbles: true })); setTimeout(() => { if (this.kpTarget === k0) this.hideKeypad(); }, 380); }, false);   // 누른 단추의 click 이 끝난 뒤 닫음 (창이 움직여 단추가 빠지지 않게)
     $('mask').onclick = () => { if (Date.now() - (this._sheetT || 0) < 450) return; if (this._sheetCancel !== false) this.closeSheet(); };   // Ver 2.00: 창을 연 손가락의 뒤늦은 click 으로 바로 닫히지 않게
     $('shClose').onclick = () => this.closeSheet();
     $('fileIn').onchange = e => { const f = [...e.target.files]; e.target.value = ''; if (this._fileCb) { const cb = this._fileCb; this._fileCb = null; cb(f); } else this.openFiles(f); };
@@ -868,9 +876,69 @@ class App {
     if (e.key.length === 1 && !mod) { const pi = $('pInput'); pi.focus(); }
   }
   // 숫자 키패드
-  showKeypad() { const pr = this.tool ? (this.tool.prompt() || {}) : {}; $('kpLabel').textContent = pr.inp === 'num' ? '숫자' : pr.inp === 'pt' ? '좌표 (x,y · @dx,dy · @길이<각도) 또는 길이' : '값'; $('kpVal').textContent = $('pInput').value; $('keypad').classList.add('on'); }
-  hideKeypad() { $('keypad').classList.remove('on'); }
+  // Ver 3.03: 자판 두 가지 - 명령줄(좌표 @ , <) · 숫자 칸(− + 부호 바꾸기 · 다음 칸)
+  renderKeypad(mode) {
+    if (this._kpMode === mode) return; this._kpMode = mode;
+    const keys = mode === 'fld'
+      ? [['7'], ['8'], ['9'], ['-', 'k2 sg', '−'], ['⌫', 'k2'], ['4'], ['5'], ['6'], ['+', 'k2 sg'], ['±', 'k2', '+/−'], ['1'], ['2'], ['3'], ['.'], ['가', 'k2'], ['0'], ['다음', 'k2'], ['C', 'k2'], ['닫기', 'k2'], ['확인', 'ent']]
+      : [['7'], ['8'], ['9'], ['@', 'k2'], ['⌫', 'k2'], ['4'], ['5'], ['6'], [',', 'k2'], ['<', 'k2'], ['1'], ['2'], ['3'], ['-', 'k2'], ['가', 'k2'], ['0'], ['.'], ['C', 'k2'], ['닫기', 'k2'], ['확인', 'ent']];
+    const kp = $('keypad'); kp.querySelectorAll('button').forEach(b => b.remove());
+    kp.insertAdjacentHTML('beforeend', keys.map(([k, c, t]) => `<button class="${c || ''}" data-k="${k}">${t || k}</button>`).join(''));
+  }
+  isNumField(t) { return t instanceof HTMLInputElement && t.id !== 'pInput' && !t.readOnly && !t.disabled && (t.type === 'text' || t.type === '' || t.type === 'number') && (t.dataset.im === 'decimal' || t.dataset.im === 'numeric' || ['decimal', 'numeric'].includes(t.getAttribute('inputmode'))); }
+  fieldLabel(t) {
+    let l = t.id ? document.querySelector(`label[for="${t.id}"]`) : null;
+    if (!l) { let x = t.previousElementSibling; while (x && x.tagName !== 'LABEL') x = x.previousElementSibling; l = x; }
+    return l ? l.textContent.trim() : '값';
+  }
+  showFieldKeypad(t) {
+    if (this.kpTarget && this.kpTarget !== t) this.kpTarget.classList.remove('kpOn');
+    this.kpTarget = t; this.kpFresh = true; t.classList.add('kpOn');
+    this.renderKeypad('fld');
+    $('kpLabel').textContent = this.fieldLabel(t); this.kpShowVal();
+    const kp = $('keypad'); kp.classList.add('on', 'fld');
+    requestAnimationFrame(() => this.kpAvoid(t));
+  }
+  kpShowVal() { const t = this.kpTarget; if (!t) return; const v = $('kpVal'); v.textContent = t.value; v.classList.toggle('sel', !!this.kpFresh && t.value !== ''); }
+  // 자판이 입력 칸 · 창을 가리지 않게: 창은 옆(가로) · 위(세로)로 비키고, 패널은 칸이 보이게 굴림
+  kpAvoid(t) {
+    const kp = $('keypad'), sh = $('sheet'), W = innerWidth, H = innerHeight; kp.classList.remove('left');
+    let kr = kp.getBoundingClientRect(); const side = kr.left > W * 0.3 && kr.height > H * 0.6;
+    if (sh.classList.contains('on') && sh.contains(t)) {
+      if (side) { const room = kr.left - 12; sh.style.left = (room / 2 + 6) + 'px'; sh.style.width = Math.min(560, room - 8) + 'px'; sh.style.maxWidth = 'none'; }
+      else { sh.style.top = 'auto'; sh.style.bottom = (H - kr.top + 6) + 'px'; sh.style.transform = W > 600 ? 'translateX(-50%)' : 'none'; sh.style.maxHeight = Math.max(160, kr.top - 14) + 'px'; }
+    } else if (side && t.getBoundingClientRect().right > kr.left - 4) kp.classList.add('left');   // 오른쪽 패널의 칸: 자판을 왼쪽에
+    kr = kp.getBoundingClientRect(); const r = t.getBoundingClientRect();
+    if (!side && r.bottom > kr.top - 8) {   // 아래 자판에 가린 칸: 굴려서 보이게
+      let sc = t.parentElement; while (sc && sc !== document.body) { const o = getComputedStyle(sc).overflowY; if (o === 'auto' || o === 'scroll') break; sc = sc.parentElement; }
+      if (sc && sc !== document.body) { sc.style.paddingBottom = (kr.height + 20) + 'px'; this._kpPad = sc; sc.scrollTop += r.bottom - (kr.top - 16); }
+    }
+    { const sc = t.closest('#shBody'); if (sc) { const a = sc.getBoundingClientRect(), b = t.getBoundingClientRect(); if (b.bottom > a.bottom - 6) sc.scrollTop += b.bottom - a.bottom + 14; else if (b.top < a.top + 6) sc.scrollTop -= a.top - b.top + 14; } }   // 창 안에서도 칸이 다 보이게
+  }
+  kpRestore() { $('keypad').classList.remove('left'); const sh = $('sheet'); ['left', 'width', 'maxWidth', 'top', 'bottom', 'transform', 'maxHeight'].forEach(k => { sh.style[k] = ''; }); if (this._kpPad) { this._kpPad.style.paddingBottom = ''; this._kpPad = null; } }
+  fieldKey(k) {
+    const t = this.kpTarget; if (!t || !t.isConnected) { this.hideKeypad(); return; }
+    const fire = ty => t.dispatchEvent(new Event(ty, { bubbles: true }));
+    if (k === '확인' || k === '닫기') { fire('change'); this.hideKeypad(); return; }
+    if (k === '다음') {   // 같은 창 · 패널의 다음 숫자 칸
+      fire('change'); const box = t.closest('#shBody, #side, .sheet, form') || document.body;
+      const all = [...box.querySelectorAll('input')].filter(x => this.isNumField(x) && x.offsetParent !== null), i = all.indexOf(t);
+      if (i >= 0 && i < all.length - 1) { const n = all[i + 1]; n.dataset.im = n.dataset.im || n.getAttribute('inputmode'); n.setAttribute('inputmode', 'none'); n.focus({ preventScroll: true }); this.showFieldKeypad(n); } else this.hideKeypad();
+      return;
+    }
+    if (k === '가') { const im = t.dataset.im || 'decimal'; this.hideKeypad(); t.dataset.sys = '1'; t.setAttribute('inputmode', 'text'); t.blur(); setTimeout(() => t.focus(), 40); t.addEventListener('blur', () => { delete t.dataset.sys; t.setAttribute('inputmode', im); }, { once: true }); return; }
+    let v = t.value;
+    if (k === '⌫') { v = this.kpFresh ? '' : v.slice(0, -1); }
+    else if (k === 'C') v = '';
+    else if (k === '±') { v = v.startsWith('-') ? v.slice(1) : v.startsWith('+') ? '-' + v.slice(1) : '-' + v; }   // 부호 바꾸기
+    else if ((k === '-' || k === '+') && !this.kpFresh && v !== '' && !/[eE]$/.test(v)) { v = k + v.replace(/^[+-]/, ''); }   // 값 뒤에 눌러도 맨 앞 부호로
+    else v = this.kpFresh ? k : v + k;
+    this.kpFresh = false; t.value = v; fire('input'); this.kpShowVal();
+  }
+  showKeypad() { this.renderKeypad('cmd'); if (this.kpTarget) { this.kpTarget.classList.remove('kpOn'); this.kpTarget = null; } $('keypad').classList.remove('fld'); this.kpRestore(); const pr = this.tool ? (this.tool.prompt() || {}) : {}; $('kpLabel').textContent = pr.inp === 'num' ? '숫자' : pr.inp === 'pt' ? '좌표 (x,y · @dx,dy · @길이<각도) 또는 길이' : '값'; $('kpVal').textContent = $('pInput').value; $('keypad').classList.add('on'); }
+  hideKeypad() { $('keypad').classList.remove('on', 'fld'); if (this.kpTarget) { this.kpTarget.classList.remove('kpOn'); const t = this.kpTarget; this.kpTarget = null; if (document.activeElement === t) t.blur(); } this.kpRestore(); }
   keypadKey(k) {
+    if (this.kpTarget) { this.fieldKey(k); return; }
     const pi = $('pInput');
     if (k === '확인') { this.submit(); return; }
     if (k === '닫기') { this.hideKeypad(); return; }
@@ -1014,7 +1082,7 @@ class App {
     for (const [label, cls, fn] of (foot || [])) { const b = document.createElement('button'); b.className = 'btn ' + (cls || ''); b.textContent = label; b.onclick = () => { const r = fn && fn(); if (r !== false) this.closeSheet(); }; $('shFoot').appendChild(b); }
     $('sheet').classList.add('on'); $('mask').classList.add('on'); this.hideKeypad(); this._sheetT = Date.now();
   }
-  closeSheet() { $('sheet').classList.remove('on'); $('mask').classList.remove('on'); $('shBody').innerHTML = ''; if (this._onClose) { const f = this._onClose; this._onClose = null; f(); } }
+  closeSheet() { if (this.kpTarget && $('sheet').contains(this.kpTarget)) this.hideKeypad(); $('sheet').classList.remove('on'); $('mask').classList.remove('on'); $('shBody').innerHTML = ''; if (this._onClose) { const f = this._onClose; this._onClose = null; f(); } }
   ask(title, val, cb) {
     this.sheet(title, `<div class="fld"><input id="askIn" value="${esc(val)}" autocomplete="off"></div>`, [['취소', ''], ['확인', 'pri', () => cb($('askIn').value)]]);
     const i = $('askIn'); setTimeout(() => { i.focus(); i.select(); }, 60); i.onkeydown = e => { if (e.key === 'Enter') { const v = i.value; this.closeSheet(); cb(v); } };
@@ -1088,6 +1156,7 @@ class App {
       <label class="mi"><input type="checkbox" id="s_loupe" ${s.loupe ? 'checked' : ''}> 손가락으로 찍을 때 확대경 보이기</label>
       <label class="mi"><input type="checkbox" id="s_land" ${s.land !== false ? 'checked' : ''}> 가로 화면 배치 (도구를 옆으로 모아 도면을 넓게 · 끄면 예전처럼 아래쪽)</label>
       <label class="mi"><input type="checkbox" id="s_fold" ${s.fold ? 'checked' : ''}> 도구 막대 접기 (그림 화면의 [도구] 단추로 폄)</label>
+      <label class="mi"><input type="checkbox" id="s_numpad" ${s.numPad !== false ? 'checked' : ''}> 숫자 칸에 앱 숫자 자판 (− + 부호 바꾸기 · 다음 칸, 끄면 기기 자판)</label>
       <label class="mi"><input type="checkbox" id="s_drag" ${s.dragDraw !== false ? 'checked' : ''}> 끌어서 그리기 (누른 곳 = 첫 점, 손을 뗀 곳 = 다음 점 · 끄면 점마다 누름)</label>
       <label class="mi"><input type="checkbox" id="s_gatt" ${s.gripAttach !== false ? 'checked' : ''}> 변 그립을 끌면 이어진 선도 함께 (사각형 변 밀기)</label>
       <div class="sec">그리기</div>
@@ -1095,7 +1164,7 @@ class App {
       <div class="row2"><div class="fld"><label for="s_th">문자 높이</label><input id="s_th" inputmode="decimal" value="${s.textH}"></div><div class="fld"><label for="s_au">표제란 작성자 (새 양식에 넣음)</label><input id="s_au" value="${esc(s.author)}"></div></div>
       ${d ? `<div class="sec">지금 도면 (${esc(d.name)})</div><div class="row2"><div class="fld"><label for="s_ds">치수 전체 축척 (DIMSCALE)</label><input id="s_ds" inputmode="decimal" value="${d.header.dimscale || 1}"></div><div class="fld"><label for="s_lt">선종류 축척 (LTSCALE)</label><input id="s_lt" inputmode="decimal" value="${d.header.ltscale || 1}"></div></div>` : ''}
       <button class="btn" id="s_snap">${icon('grid')} 객체 스냅 종류…</button>`, [['닫기', ''], ['저장', 'pri', () => {
-      s.dark = $('s_dark').checked; s.lw = $('s_lw').checked; s.loupe = $('s_loupe').checked; s.land = $('s_land').checked; s.fold = $('s_fold').checked; s.dragDraw = $('s_drag').checked; s.gripAttach = $('s_gatt').checked; this.applyLayout(); s.autoLayer = $('s_auto').checked; s.textH = parseFloat($('s_th').value) || 2.5; s.author = $('s_au').value.trim();
+      s.dark = $('s_dark').checked; s.lw = $('s_lw').checked; s.loupe = $('s_loupe').checked; s.land = $('s_land').checked; s.fold = $('s_fold').checked; s.dragDraw = $('s_drag').checked; s.numPad = $('s_numpad').checked; s.gripAttach = $('s_gatt').checked; this.applyLayout(); s.autoLayer = $('s_auto').checked; s.textH = parseFloat($('s_th').value) || 2.5; s.author = $('s_au').value.trim();
       if (d) { const ds = parseFloat($('s_ds').value), lt = parseFloat($('s_lt').value); if (ds > 0 && ds !== d.header.dimscale) { d.header.dimscale = ds; d.begin('치수 축척'); for (const e of d.ents) if (e.t === 'DIMENSION' && e.gen) { d.modify(e); HJ.Dim.regen(d, e); } d.commit(); } if (lt > 0) d.header.ltscale = lt; d.changed(); }
       this.saveSettings(); this.redraw(true);
     }]]);
@@ -1274,7 +1343,7 @@ class App {
       <p class="note">${geoOk ? '선형 · 정렬 치수: 수평은 오른쪽, 수직은 위쪽 끝의 변이 움직이고 붙은 선은 늘어납니다. 지름 · 반지름: 원 · 호 크기가 바뀝니다.' : '각도 치수는 글자만 바꿀 수 있습니다.'}</p>
       <div class="sec">공차</div>
       <div class="fld"><label for="dMeth">방법</label><select id="dMeth">${opts(D.METHODS, info.method)}</select></div>
-      <div class="row2" id="dTolRow"><div class="fld"><label for="dUp">위 치수 허용차 (+)</label><input id="dUp" inputmode="decimal" value="${HJ.fmt(info.up, 6)}" placeholder="0.02"></div><div class="fld"><label for="dLo">아래 치수 허용차 (− 부호까지)</label><input id="dLo" inputmode="decimal" value="${HJ.fmt(info.lo, 6)}" placeholder="-0.05"></div></div>
+      <div class="row2" id="dTolRow"><div class="fld"><label for="dUp">위 치수 허용차 (+)</label><input id="dUp" inputmode="decimal" value="${HJ.fmt(info.up, 6)}" placeholder="0.02"></div><div class="fld"><label for="dLo">아래 치수 허용차 (− 부호까지 · 자판 −, +/−)</label><input id="dLo" inputmode="decimal" value="${HJ.fmt(info.lo, 6)}" placeholder="-0.05"></div></div>
       <div class="row2" id="dFitRow"><div class="fld"><label for="dFk">맞춤 종류</label><select id="dFk">${opts([['hole', '구멍'], ['shaft', '샤프트'], ['both', '구멍/샤프트 (기호만)']], info.fit_kind)}</select></div><div class="fld"><label for="dHole">구멍 · 샤프트 등급</label><div class="row2"><select id="dHole">${fitOpts(D.HOLE_FITS, info.hole)}</select><select id="dShaft">${fitOpts(D.SHAFT_FITS, info.shaft)}</select></div></div></div>
       <p class="note" id="dFitVal"></p>
       <div class="sec">정밀도 · 글자</div>
