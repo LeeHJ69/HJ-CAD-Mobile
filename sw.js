@@ -10,8 +10,9 @@
    Ver 3.00 (2026-12-31 15:25) 3차판 새 파일 7개 (hj-icons · hj-ui3 · hj-draw3 · hj-edit3 · hj-anno3 · hj-misc3 · hj-mech3) 캐시
    Ver 3.01 (2026-12-31 17:45) 손가락 조작 다듬기 (hj-app · hj-tools · hj-anno3) - 새 파일 없음
    Ver 3.02 (2026-12-31 18:11) 자르기 · 연장 범위(상자 · 울타리)로 여러 개, 스플라인 · 타원 자르기 (hj-app · hj-tools · hj-core) - 새 파일 없음
+   Ver 3.03 (2027-01-01 17:06) 숫자 칸 앱 자판 (− + 부호 바꾸기 · 다음 칸) - 공차 아래 허용차 음수 입력 (hj-app · index.html) - 새 파일 없음
    새 판을 올리면 VERSION 을 바꿔 주세요 → 다음 실행 때 새 파일로 바뀜 */
-const VERSION = 'hjcad-m-3.02';
+const VERSION = 'hjcad-m-3.03';
 const CORE = ['./', './index.html', './manifest.webmanifest', './js/hj-skel.js', './js/hj-core.js', './js/hj-dxf.js', './js/hj-render.js', './js/hj-dim.js', './js/hj-tools.js', './js/hj-pdfin.js', './js/hj-3d.js', './js/hj-auto3d.js', './js/hj-mech-tables.js', './js/hj-mech.js', './js/hj-pcons.js', './js/hj-lisp.js', './js/hj-icons.js', './js/hj-ui3.js', './js/hj-draw3.js', './js/hj-edit3.js', './js/hj-anno3.js', './js/hj-misc3.js', './js/hj-mech3.js', './js/hj-app.js',
   './templates/A3L.dxf', './templates/A4L.dxf', './icons/icon-192.png', './icons/apple-touch-icon.png'];
 const LAZY = ['./vendor/libredwg/dist/libredwg-web.js', './vendor/libredwg/wasm/libredwg-web.js', './vendor/libredwg/wasm/libredwg-web.wasm', './vendor/pdfjs/pdf.min.js', './vendor/pdfjs/pdf.worker.min.js'];
